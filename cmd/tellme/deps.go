@@ -123,6 +123,12 @@ func assembleAgentTools(spec deps.ToolSetSpec) []domaintools.Tool {
 	if spec.Vision {
 		tools = append(tools, infratools.NewReadImageTool(resolveMediaCeiling(spec)))
 	}
+	// Round 099 (ADR 0069 D1/D2): a second, INDEPENDENT capability gate — the
+	// `video` declaration appends `read_video` after `read_image`; neither key
+	// implies the other. Same family-aware ceiling (the shared media table).
+	if spec.Video {
+		tools = append(tools, infratools.NewReadVideoTool(resolveMediaCeiling(spec)))
+	}
 	return tools
 }
 

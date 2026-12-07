@@ -3,6 +3,9 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
+	"os"
 
 	domaintools "github.com/gosharplite/tellme/internal/domain/tools"
 )
@@ -55,9 +58,72 @@ func (t readVideo) Execute(ctx context.Context, arguments string, budget domaint
 	return text, err
 }
 
-// ExecuteMedia is a touchpoint skeleton (round 099 tasks.md T005): it returns a
-// recoverable "not implemented" result and no media. The sniff, the ceiling, and
-// the attachment land in Feature Green (T037).
-func (readVideo) ExecuteMedia(context.Context, string, domaintools.ByteBudget) (string, []domaintools.MediaPart, error) {
-	return "ERROR: read_video is not implemented yet.", nil, nil
+// ExecuteMedia reads the named file and, when it is a supported video, returns it
+// IN-BAND as a tools.MediaPart (ADR 0040) for the loop's round-scoped media
+// message (ADR 0055). The size is checked FIRST, against the selected family's
+// ceiling (inclusive) — so a file both too large and not a video gets the size
+// refusal — then the kind is resolved from the file's CONTENT (ADR 0069 D5). Any
+// refusal is a LOUD recoverable result (nil error, no media); the video never
+// reaches the request.
+func (t readVideo) ExecuteMedia(ctx context.Context, arguments string, _ domaintools.ByteBudget) (string, []domaintools.MediaPart, error) {
+	if timedOut(ctx) {
+		return timeoutMarker, nil, nil
+	}
+	var args struct {
+		FilePath string `json:"filepath"`
+	}
+	if err := json.Unmarshal([]byte(arguments), &args); err != nil {
+		return "", nil, fmt.Errorf("read_video: invalid arguments: %w", err)
+	}
+	if args.FilePath == "" {
+		return "", nil, fmt.Errorf("read_video: filepath argument is required")
+	}
+	data, refusal, err := t.readBounded(args.FilePath)
+	if err != nil || refusal != "" {
+		return refusal, nil, err
+	}
+	mime, found := sniffVideo(data)
+	if mime == "" {
+		return fmt.Sprintf("ERROR: the content is not a supported video (expected MP4 or WebM; found %s).", found), nil, nil
+	}
+	if timedOut(ctx) {
+		return timeoutMarker, nil, nil
+	}
+	media := []domaintools.MediaPart{{MIMEType: mime, Data: data}}
+	return fmt.Sprintf("Successfully read video from %s (%s, %d bytes)", args.FilePath, mime, len(data)), media, nil
+}
+
+// readBounded opens path, refuses a directory or a file past the ceiling (by its
+// size, before reading), and reads it whole — bounded one byte past the ceiling
+// so a racing growth cannot exceed it silently.
+func (t readVideo) readBounded(path string) (data []byte, refusal string, err error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, "", fmt.Errorf("read_video: failed to read file: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, "", fmt.Errorf("read_video: failed to read file: %w", err)
+	}
+	if info.IsDir() {
+		return nil, "ERROR: the path is a directory; read_video expects a video file.", nil
+	}
+	if info.Size() > int64(t.maxBytes) {
+		return nil, t.tooLargeResult(), nil
+	}
+	data, err = io.ReadAll(io.LimitReader(f, int64(t.maxBytes)+1))
+	if err != nil {
+		return nil, "", fmt.Errorf("read_video: failed to read file: %w", err)
+	}
+	if len(data) > t.maxBytes {
+		return nil, t.tooLargeResult(), nil
+	}
+	return data, "", nil
+}
+
+// tooLargeResult is the LOUD oversize refusal, naming the selected family's limit
+// in MiB (ADR 0069 D4/D6, R-3).
+func (t readVideo) tooLargeResult() string {
+	return fmt.Sprintf("ERROR: the video is too large to send inline (it exceeds the %d MiB limit).", t.maxBytes>>20)
 }

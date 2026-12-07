@@ -152,7 +152,7 @@ func runTurn(res resolution, store history.Store, prompt string, opts turnOption
 	// round-034 `BindToolOutput` rebind no longer exists. Round 069 (ADR 0039):
 	// the build takes ONE named capability value (`deps.ToolSetSpec`), not
 	// positional scalars.
-	reg := dp.NewToolRegistry(deps.ToolSetSpec{Sink: prog.ToolOutput, Vision: res.Provider.Vision, ProviderType: res.Provider.Type})
+	reg := dp.NewToolRegistry(deps.ToolSetSpec{Sink: prog.ToolOutput, Vision: res.Provider.Vision, Video: res.Provider.Video, ProviderType: res.Provider.Type})
 	// Round 033 (FR-009): bind the `list_skills` catalog source on the
 	// prompt-bearing turn path ONLY — the runtime home is resolved here. The load
 	// stays lazy (inside the tool's Execute), so no registration reads docs/skills
