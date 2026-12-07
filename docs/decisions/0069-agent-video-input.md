@@ -107,6 +107,17 @@ live spot-check against a real video-reading endpoint is a non-gating closeout s
 - **RF-069-4** — ADR 0032 **RF-062-12** (the E2E `recordableToolNames()` is a hand-kept duplicate of the
   production union) **fired once** this round — `read_video` was added to both sides by hand. Restated here;
   the shared enumerator is still not built. *Trigger:* a fourth capability-gated tool.
+- **RF-069-5** — **this round also fired ADR 0066's RF-066-1** (the round-097 RF-067-5 class). On 2026-12-07
+  `make verify` redded at `vulncheck` on a newly published stdlib advisory, **`GO-2026-6859`**
+  (`net/http` — an HTTP/1 server crash from a `MaxBytesReader` header race; reached via
+  `http.Client.Do` and, per the scanner, `fmt.Fprintf`), fixed only in **`go1.26.11`** — with **no repo
+  change** (`dev` redded identically). Cleared per **ADR 0066 D3**: module half — nothing to do (no
+  module advisory); toolchain half — the user-scoped SDK is now `~/sdk/go1.26.11` (operator-approved,
+  2026-12-07). The recorded floor on the gate's `specs/truth/techstack.md` row is reconciled
+  **≥ 1.26.10 → ≥ 1.26.11**. Two further stdlib advisories (`GO-2026-6866`, `GO-2026-6860`) are in
+  imported packages but **not reached** by tellme's code, so the gate passes. **The underlying limit
+  stands** (ADR 0066 §Forward): the floor is recorded, not machine-checked, so the next stdlib
+  advisory will red the gate again with no repo change.
 - **Unchanged and still open in ADR 0032:** `read_document` (RF-062-4's remainder), the Files-API leg
   (RF-062-2), an aggregate inline bound (RF-062-3/RF-062-8 — videos make it easier to reach), a CLI media flag
   (RF-062-5), media replay across sessions (RF-062-6).

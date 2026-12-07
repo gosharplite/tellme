@@ -305,6 +305,7 @@
   - Do not: hand-edit the `.md`; touch the quality or environment models.
 - [ ] T046 Run the full gate and the advisory checks
   - Dependencies: T030, T032, T033–T045
+  - Read: `specs/truth/techstack.md` -> *Dependency vulnerability scan* row (the ≥ 1.26.11 floor; confirm `go version` ≥ 1.26.11 first)
   - Run: `make check-full` (= `make verify` [twelve members incl. `verify-no-network`, `verify-architecture` header-only, `verify-params` 0 sites, `verify-adr-index`, `modelith-check`] + the full E2E contract + `make test-race`), the topology audit (0 errors / 0 warnings), and the advisory `make modelith-drift` and `make dead-code` (no new findings). Confirm `go.mod` / `go.sum` unchanged.
 
 ## Pre-Delivery Inventory & Coverage Cross-Reference
@@ -321,6 +322,7 @@
 | techstack · *Provider entry schema* (`VIDEO`) | MODIFY | T001 · T004 · T029 |
 | techstack · *Image content on the provider wire (OpenAI-compatible)* | MODIFY | T029 · T034 · T035 |
 | techstack · *Image content on the provider wire (Gemini/Vertex)* | MODIFY | T002 (comment) · T029 · T034 · T036 |
+| techstack · *Dependency vulnerability scan* (floor ≥ 1.26.11; ADR 0069 RF-069-5) | MODIFY | T046 (`make check-full` → `vulncheck` green on the provisioned Go ≥ 1.26.11) — the host bump itself was done 2026-12-07, before implementation |
 | dsl-refine · `reading-a-local-video.feature` | ADD | T006–T026 · T029 · T030 |
 | dsl-refine · `offering-the-agent-tools.feature` | MODIFY | T011/T020 (its new Example's steps) · T031 |
 | dsl-refine · `chat/dsl.md` Given (round 099) | ADD | T006–T016 |
@@ -332,7 +334,7 @@ NOOP rows (`/axb-api-plan`, `/axb-data-plan`, the techstack other rows, the insp
 
 **`research.md` Decisions → tasks**: D1 → T003 · T029 · D2 → T001 · T029 · T044 · D3 → T002 · D4 → T005 · T029 · T040 · D5 → T005 · T029 · T040 · D6 → T024 · T029 · T040 · D7 → T029 · T035 · D8 → T036 (no code change) · D9 → T033 · T037 · D10 → T027 · T031 · T032 · D11 → T005 · T039–T041 · D12 → T045 (ADR 0069 already delivered in `/axb-technical-research`) · D13 → T046 (`go.mod`/`go.sum` unchanged).
 
-**`specs/truth/techstack.md` changed rows → tasks**: all six covered above.
+**`specs/truth/techstack.md` changed rows → tasks**: all seven covered above.
 
 **Orphaned artifact count: 0.**
 

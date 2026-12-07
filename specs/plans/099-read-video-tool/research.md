@@ -253,7 +253,7 @@ of an actual tellme request is the non-gating closeout spot-check (NFR-003).
 filesystem tool* row (its "video … not offered" sentence and the ceiling-table name), the *Provider entry
 schema* row (`VIDEO`), the *Agent tool schemas* row (the second capability-gated tool), and the two *Image
 content on the provider wire* rows (the OpenAI-compatible `video_url` branch; the Gemini/Vertex row's note that
-video parts ride the same `inlineData` shape). Interface feature truth is `/axb-dsl-refine`'s.
+video parts ride the same `inlineData` shape). **Added mid-round (2026-12-07):** **MODIFY** the *Dependency vulnerability scan* row's toolchain floor ≥ 1.26.10 → ≥ 1.26.11 — not a #212 decision but ADR 0066 RF-066-1 firing (`GO-2026-6859`), recorded as ADR 0069 RF-069-5. Interface feature truth is `/axb-dsl-refine`'s.
 
 ## Residual risks (non-blocking — homed in ADR 0069 §Forward)
 
