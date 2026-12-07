@@ -4,12 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/gosharplite/tellme/internal/app/deps"
 	"github.com/gosharplite/tellme/internal/cli"
-	domaintools "github.com/gosharplite/tellme/internal/domain/tools"
 	infrallm "github.com/gosharplite/tellme/internal/infrastructure/llm"
 	"github.com/gosharplite/tellme/internal/infrastructure/llm/gemini"
 	infratools "github.com/gosharplite/tellme/internal/infrastructure/tools"
@@ -102,7 +102,10 @@ func TestAgentToolSchemasAreWellFormed(t *testing.T) {
 	if len(agentTools()) == 0 {
 		t.Fatal("agentTools() is empty — the well-formedness gate would pass vacuously")
 	}
-	for _, tl := range agentTools() {
+	// Round 099: iterate the CAPABILITY-MAXIMAL set, so the capability-gated tools
+	// (read_image, read_video) are schema-checked too — the base set alone never
+	// reached them.
+	for _, tl := range assembleAgentTools(deps.CapabilityMaximal()) {
 		if err := schemaWellFormed(tl.Parameters()); err != nil {
 			t.Errorf("tool %q: %v", tl.Name(), err)
 		}
@@ -207,7 +210,7 @@ func TestDepsValidateCatchesMissingSeam(t *testing.T) {
 // (Semantic, not byte, equality: the projection re-serialises, so key order
 // changes.)
 func TestAgentToolDeclarationsSurviveTheGeminiProjection(t *testing.T) {
-	for _, tl := range agentTools() {
+	for _, tl := range assembleAgentTools(deps.CapabilityMaximal()) { // round 099: incl. the gated tools
 		raw := tl.Parameters()
 		if len(raw) == 0 {
 			continue
@@ -228,28 +231,47 @@ func TestAgentToolDeclarationsSurviveTheGeminiProjection(t *testing.T) {
 
 // TestCompositionResolvesTheFamilyAwareMediaCeiling pins round-063 (ADR 0033 D4)
 // at the composition root: the provider family (single-owned by infrallm.Family)
-// resolves to a STRICTER Gemini ceiling than the OpenAI-compatible one, and the
-// vision variant of the registry offers `read_image` while the base variant does
-// not (the capability gate is unchanged — Q1 → A).
+// resolves to a STRICTER Gemini ceiling than the OpenAI-compatible one. (The
+// capability gates moved to the table in TestCapabilityGatesSelectTheOfferedTools
+// — round 099.)
 func TestCompositionResolvesTheFamilyAwareMediaCeiling(t *testing.T) {
 	geminiCeiling := infratools.MediaCeilingForFamily(infrallm.Family("gemini"))
 	openAICeiling := infratools.MediaCeilingForFamily(infrallm.Family("deepseek"))
 	if geminiCeiling >= openAICeiling {
-		t.Fatalf("the Gemini image ceiling (%d) must be stricter than the OpenAI-compatible one (%d)", geminiCeiling, openAICeiling)
+		t.Fatalf("the Gemini media ceiling (%d) must be stricter than the OpenAI-compatible one (%d)", geminiCeiling, openAICeiling)
 	}
-	has := func(reg domaintools.Registry, name string) bool {
-		for _, tl := range reg.Tools() {
-			if tl.Name() == name {
-				return true
+}
+
+// TestCapabilityGatesSelectTheOfferedTools pins the two INDEPENDENT capability
+// gates against the production assembler (round 099; ADR 0069 D1/D2): for each
+// of the four VISION×VIDEO combinations, the offered set is the base set followed
+// by EXACTLY the expected capability-gated tail, in order base → read_image (iff
+// VISION) → read_video (iff VIDEO). Both families, since the gates must not
+// depend on the provider label.
+func TestCapabilityGatesSelectTheOfferedTools(t *testing.T) {
+	base := len(agentTools())
+	cases := []struct {
+		name string
+		spec deps.ToolSetSpec
+		tail []string
+	}{
+		{name: "neither", spec: deps.ToolSetSpec{}, tail: nil},
+		{name: "vision only", spec: deps.ToolSetSpec{Vision: true}, tail: []string{"read_image"}},
+		{name: "video only", spec: deps.ToolSetSpec{Video: true}, tail: []string{"read_video"}},
+		{name: "both", spec: deps.CapabilityMaximal(), tail: []string{"read_image", "read_video"}},
+	}
+	for _, c := range cases {
+		for _, family := range []string{"deepseek", "gemini"} {
+			spec := c.spec
+			spec.ProviderType = family
+			var names []string
+			for _, tl := range assembleAgentTools(spec) {
+				names = append(names, tl.Name())
+			}
+			if len(names) < base || !slices.Equal(names[base:], c.tail) {
+				t.Errorf("%s / %s: offered tail = %v, want %v (full set %v)", c.name, family, names[base:], c.tail, names)
 			}
 		}
-		return false
-	}
-	if !has(newToolRegistry(deps.ToolSetSpec{Vision: true, ProviderType: "gemini"}), "read_image") {
-		t.Error("a vision-enabled provider must be offered read_image")
-	}
-	if has(newToolRegistry(deps.ToolSetSpec{ProviderType: "gemini"}), "read_image") {
-		t.Error("a provider without vision must NOT be offered read_image")
 	}
 }
 

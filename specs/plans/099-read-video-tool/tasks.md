@@ -209,9 +209,9 @@
 - `specs/truth/features/cli/chat/offering-the-agent-tools.feature`
 - `specs/truth/features/cli/chat/accounting-for-the-tool-use.feature`
 
-- [ ] T039 [BDD-GREEN] Make the Test Scope all green
+- [X] T039 [BDD-GREEN] Make the Test Scope all green
   - Dependencies: T037
-- [ ] T040 [BDD-REFACTOR] Under the green light, give the capability-maximal `ToolSetSpec` one named constructor used by `renderToolUsage` and the `cmd/tellme` tests; table-drive the capability test over the four `VISION`×`VIDEO` combinations; and make `TestAgentToolSchemasAreWellFormed` and `TestAgentToolDeclarationsSurviveTheGeminiProjection` iterate the **capability-maximal** registry (today they see only the base set, so neither `read_image` nor `read_video` is schema-checked there)
+- [X] T040 [BDD-REFACTOR] Under the green light, give the capability-maximal `ToolSetSpec` one named constructor used by `renderToolUsage` and the `cmd/tellme` tests; table-drive the capability test over the four `VISION`×`VIDEO` combinations; and make `TestAgentToolSchemasAreWellFormed` and `TestAgentToolDeclarationsSurviveTheGeminiProjection` iterate the **capability-maximal** registry (today they see only the base set, so neither `read_image` nor `read_video` is schema-checked there)
   - Dependencies: T039
 
 ## Phase 4W: Witness Pins - unobservable claims of round 099

@@ -45,6 +45,12 @@ type ToolSetSpec struct {
 	ProviderType string
 }
 
+// CapabilityMaximal is the ToolSetSpec with every capability gate on (VISION and
+// VIDEO; round 099 / ADR 0069 D10). The gates only APPEND tools, so its registry
+// is the union of every offered set — the `--tool-usage` recordable union and the
+// schema gates iterate it. One named owner, so a future capability is added once.
+func CapabilityMaximal() ToolSetSpec { return ToolSetSpec{Vision: true, Video: true} }
+
 // Discovery is the result of one MCP discovery pass (round 051 / ADR 0020; F-7):
 // the discovered tools, the warn+skip messages, and a closer for the opened
 // clients — a NAMED type so the close is a visible field, not a bare trailing

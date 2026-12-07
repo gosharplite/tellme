@@ -80,12 +80,14 @@ func renderToolUsage(env runtimeEnv, in cliDeps) int {
 	// The offline report never executes a tool; it lists every tool that can be
 	// RECORDED — the UNION of the base set and the capability-gated set (round
 	// 062; PR #129 fold F-062-1) — so a capability-gated tool (`read_image`) is
-	// shown (with zero) rather than invisible while its records accumulate. One
+	// shown (with zero) rather than invisible while its records accumulate. Round
+	// 099 (ADR 0069 D10): the capability-gated side is the capability-MAXIMAL
+	// registry (Vision and Video both on — the gates only append). One
 	// authority for "a tool that can be recorded": the same two registries the
 	// prompt path builds. The provider TYPE argument (round 063) is unused here
 	// (the report is capability-blind by design — ADR 0032 RF-062-13), so it is
 	// passed empty for both variants.
-	names := unionToolNames(in.dp.NewToolRegistry(deps.ToolSetSpec{}), in.dp.NewToolRegistry(deps.ToolSetSpec{Vision: true}))
+	names := unionToolNames(in.dp.NewToolRegistry(deps.ToolSetSpec{}), in.dp.NewToolRegistry(deps.CapabilityMaximal()))
 	counts, err := in.dp.NewToolUsageStore(in.dp.UserHomeDir).Aggregate()
 	if err != nil {
 		_, _ = fmt.Fprintf(env.stderr, "[tool-usage] could not read the usage log: %v\n", err)
