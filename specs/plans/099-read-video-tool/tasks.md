@@ -187,7 +187,7 @@
 
 - [X] T037 [BDD-GREEN] Make the Test Scope all green
   - Dependencies: T036
-- [ ] T038 [BDD-REFACTOR] Under the green light, extract the shared "stat → ceiling refusal → read" prelude of `read_image` and `read_video` into one unexported helper in `internal/infrastructure/tools` (each tool keeps its own sniff and refusal texts), and give the MP4 box walk and the EBML read one shared bounds-checked cursor
+- [X] T038 [BDD-REFACTOR] Under the green light, extract the shared "stat → ceiling refusal → read" prelude of `read_image` and `read_video` into one unexported helper in `internal/infrastructure/tools` (each tool keeps its own sniff and refusal texts), and give the MP4 box walk and the EBML read one shared bounds-checked cursor
   - Dependencies: T037
 
 ## Phase 4B: MODIFY Feature Files - cli/chat/offering-the-agent-tools.feature + cli/chat/accounting-for-the-tool-use.feature

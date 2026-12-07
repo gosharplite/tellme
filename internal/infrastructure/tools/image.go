@@ -5,8 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"os"
 
 	domaintools "github.com/gosharplite/tellme/internal/domain/tools"
 )
@@ -113,28 +111,13 @@ func (t readImage) ExecuteMedia(ctx context.Context, arguments string, _ domaint
 	if args.FilePath == "" {
 		return "", nil, fmt.Errorf("read_image: filepath argument is required")
 	}
-	f, err := os.Open(args.FilePath)
-	if err != nil {
-		return "", nil, fmt.Errorf("read_image: failed to read file: %w", err)
-	}
-	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err != nil {
-		return "", nil, fmt.Errorf("read_image: failed to read file: %w", err)
-	}
-	if info.IsDir() {
+	data, outcome, err := readMediaFile(args.FilePath, t.maxBytes)
+	switch {
+	case err != nil:
+		return "", nil, wrapReadErr(readImageToolName, err)
+	case outcome == mediaReadIsDir:
 		return "ERROR: the path is a directory; read_image expects an image file.", nil, nil
-	}
-	if info.Size() > int64(t.maxBytes) {
-		return t.tooLargeResult(), nil, nil
-	}
-	// Read the whole file (bounded one byte past the ceiling so a racing growth
-	// cannot exceed it silently).
-	data, err := io.ReadAll(io.LimitReader(f, int64(t.maxBytes)+1))
-	if err != nil {
-		return "", nil, fmt.Errorf("read_image: failed to read file: %w", err)
-	}
-	if len(data) > t.maxBytes {
+	case outcome == mediaReadTooLarge:
 		return t.tooLargeResult(), nil, nil
 	}
 	mime, ok := imageMIME(data)

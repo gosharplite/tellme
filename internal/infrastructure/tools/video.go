@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"os"
 
 	domaintools "github.com/gosharplite/tellme/internal/domain/tools"
 )
@@ -78,9 +76,14 @@ func (t readVideo) ExecuteMedia(ctx context.Context, arguments string, _ domaint
 	if args.FilePath == "" {
 		return "", nil, fmt.Errorf("read_video: filepath argument is required")
 	}
-	data, refusal, err := t.readBounded(args.FilePath)
-	if err != nil || refusal != "" {
-		return refusal, nil, err
+	data, outcome, err := readMediaFile(args.FilePath, t.maxBytes)
+	switch {
+	case err != nil:
+		return "", nil, wrapReadErr(readVideoToolName, err)
+	case outcome == mediaReadIsDir:
+		return "ERROR: the path is a directory; read_video expects a video file.", nil, nil
+	case outcome == mediaReadTooLarge:
+		return t.tooLargeResult(), nil, nil
 	}
 	mime, found := sniffVideo(data)
 	if mime == "" {
@@ -91,35 +94,6 @@ func (t readVideo) ExecuteMedia(ctx context.Context, arguments string, _ domaint
 	}
 	media := []domaintools.MediaPart{{MIMEType: mime, Data: data}}
 	return fmt.Sprintf("Successfully read video from %s (%s, %d bytes)", args.FilePath, mime, len(data)), media, nil
-}
-
-// readBounded opens path, refuses a directory or a file past the ceiling (by its
-// size, before reading), and reads it whole — bounded one byte past the ceiling
-// so a racing growth cannot exceed it silently.
-func (t readVideo) readBounded(path string) (data []byte, refusal string, err error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, "", fmt.Errorf("read_video: failed to read file: %w", err)
-	}
-	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err != nil {
-		return nil, "", fmt.Errorf("read_video: failed to read file: %w", err)
-	}
-	if info.IsDir() {
-		return nil, "ERROR: the path is a directory; read_video expects a video file.", nil
-	}
-	if info.Size() > int64(t.maxBytes) {
-		return nil, t.tooLargeResult(), nil
-	}
-	data, err = io.ReadAll(io.LimitReader(f, int64(t.maxBytes)+1))
-	if err != nil {
-		return nil, "", fmt.Errorf("read_video: failed to read file: %w", err)
-	}
-	if len(data) > t.maxBytes {
-		return nil, t.tooLargeResult(), nil
-	}
-	return data, "", nil
 }
 
 // tooLargeResult is the LOUD oversize refusal, naming the selected family's limit

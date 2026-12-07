@@ -49,12 +49,19 @@ func sniffVideo(data []byte) (mime, found string) {
 
 // ---- ISO-BMFF (MP4 / QuickTime) ----------------------------------------------
 
-// boxCursor walks the sibling boxes in buf[off:end].
-type boxCursor struct {
+// span is the bounds-checked window both walkers share: the sibling items of one
+// parent live in buf[off:end]. Every advance is checked against remaining().
+type span struct {
 	buf []byte
 	off int
 	end int
 }
+
+// remaining is the number of bytes left in the window.
+func (s span) remaining() int { return s.end - s.off }
+
+// boxCursor walks the sibling boxes in a span.
+type boxCursor struct{ span }
 
 // box is one ISO-BMFF box: its 4-byte type and a cursor over its body.
 type box struct {
@@ -65,7 +72,7 @@ type box struct {
 // next returns the next sibling box; done is true at the end of the parent.
 // Sizes: a uint32; 1 → a uint64 largesize follows; 0 → to the end of the parent.
 func (c *boxCursor) next() (b box, done bool, err error) {
-	remaining := uint64(c.end - c.off)
+	remaining := uint64(c.remaining())
 	if remaining == 0 {
 		return box{}, true, nil
 	}
@@ -90,7 +97,7 @@ func (c *boxCursor) next() (b box, done bool, err error) {
 	}
 	start := c.off
 	c.off += int(size)
-	return box{kind: kind, body: boxCursor{buf: c.buf, off: start + int(header), end: c.off}}, false, nil
+	return box{kind: kind, body: boxCursor{span{buf: c.buf, off: start + int(header), end: c.off}}}, false, nil
 }
 
 // child returns the first direct child of kind in c, or ok=false.
@@ -110,7 +117,7 @@ func (c boxCursor) child(kind string) (b box, ok bool, err error) {
 // whose handler_type is `vide` (the brand never decides). `moov` may sit anywhere
 // at top level; the walk returns at the first video track.
 func sniffMP4(data []byte) (mime, found string) {
-	top := boxCursor{buf: data, end: len(data)}
+	top := boxCursor{span{buf: data, end: len(data)}}
 	if first, _, err := top.next(); err != nil || first.kind != "ftyp" {
 		return "", foundUnknown
 	}
@@ -172,7 +179,7 @@ func hdlrHandler(mdia boxCursor) (string, error) {
 	if err != nil || !ok {
 		return "", err
 	}
-	if hdlr.body.end-hdlr.body.off < 12 {
+	if hdlr.body.remaining() < 12 {
 		return "", errStructure
 	}
 	return string(hdlr.body.buf[hdlr.body.off+8 : hdlr.body.off+12]), nil
@@ -191,12 +198,8 @@ var (
 	ebmlClusterID   = []byte{0x1F, 0x43, 0xB6, 0x75}
 )
 
-// ebmlCursor walks the sibling elements in buf[off:end].
-type ebmlCursor struct {
-	buf []byte
-	off int
-	end int
-}
+// ebmlCursor walks the sibling elements in a span.
+type ebmlCursor struct{ span }
 
 // element is one EBML element: its raw ID bytes and a cursor over its data.
 type element struct {
@@ -219,7 +222,7 @@ func vintLength(b byte) int {
 // next returns the next sibling element. An unknown-size element extends to the
 // end of its parent; the caller decides whether that is legal.
 func (c *ebmlCursor) next() (e element, done bool, err error) {
-	if c.off == c.end {
+	if c.remaining() == 0 {
 		return element{}, true, nil
 	}
 	idLen := vintLength(c.buf[c.off])
@@ -242,23 +245,23 @@ func (c *ebmlCursor) next() (e element, done bool, err error) {
 	remaining := uint64(c.end - start)
 	if allOnes {
 		c.off = c.end
-		return element{id: id, body: ebmlCursor{buf: c.buf, off: start, end: c.end}, unknown: true}, false, nil
+		return element{id: id, body: ebmlCursor{span{buf: c.buf, off: start, end: c.end}}, unknown: true}, false, nil
 	}
 	if value > remaining {
 		return element{}, false, errStructure
 	}
 	c.off = start + int(value)
-	return element{id: id, body: ebmlCursor{buf: c.buf, off: start, end: c.off}}, false, nil
+	return element{id: id, body: ebmlCursor{span{buf: c.buf, off: start, end: c.off}}}, false, nil
 }
 
 // sniffWebM requires the EBML header's DocType to be `webm` (NUL-trimmed) AND a
 // `Tracks` element before the first `Cluster` with a TrackEntry whose TrackType
 // is 1 (video). DocType `matroska` is refused as a Matroska video.
 func sniffWebM(data []byte) (mime, found string) {
-	top := ebmlCursor{buf: data, end: len(data)}
+	top := ebmlCursor{span{buf: data, end: len(data)}}
 	header, _, err := top.next()
 	if err != nil || header.unknown || !bytes.Equal(header.id, ebmlHeaderID) ||
-		header.body.end-header.body.off > maxEBMLHeaderSize {
+		header.body.remaining() > maxEBMLHeaderSize {
 		return "", foundUnknown
 	}
 	docType, err := ebmlDocType(header.body)
