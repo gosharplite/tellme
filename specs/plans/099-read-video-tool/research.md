@@ -265,8 +265,8 @@ closeout spot-check (NFR-003).
   a faststart MP4 (`moov` before `mdat`), a default MP4 (`moov` after `mdat`, sliced to `ftyp` + `moov`), a
   QuickTime `.mov` (`-f mov`, brand `qt  `; a stand-in for a phone capture, disclosed as such), a fragmented-MP4
   init segment (`-movflags frag_keyframe+empty_moov`), an audio-only MP4 and an M4A, a VP9 WebM and an
-  Opus-only WebM (EBML header + `Segment` up to the first `Cluster`). They are committed under
-  `internal/infrastructure/tools/testdata/video/` with the generator script beside them (`gen.sh`, recording the
+  Opus-only WebM (EBML header + `Segment` up to the first `Cluster`). They **will be committed by Setup task
+  T002** under `internal/infrastructure/tools/testdata/video/` (not yet on the branch), with the generator script beside them (`gen.sh`, recording the
   ffmpeg version and exact commands); **no gate runs ffmpeg** — the slices are static test inputs. Unit pins
   cover the sniff matrix (synthetic + real), the ceiling boundary both ways on both families, the `video_url`
   branch (reverting it to `image_url` reds), the Gemini `mimeType` pin, the image-only/text-only golden bodies,
