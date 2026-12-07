@@ -13,6 +13,9 @@ Feature: Offering the agent tools
   # whose entry declares `VISION: true` is additionally offered `read_image` (nine tools); a provider
   # without that key (the default) is offered exactly the eight below. The offered list tells the model
   # the truth about what it can do.
+  # Round 099 (ADR 0069): a second, independent capability — a provider whose entry declares
+  # `VIDEO: true` is additionally offered `read_video`; neither key implies the other (the full
+  # combination matrix is carried by `reading-a-local-video.feature`).
   # Acceptance journey: features/acceptance/offering-the-agent-tools.feature.
 
   Rule: tellme offers exactly its agent tools
@@ -31,6 +34,14 @@ Feature: Offering the agent tools
       And a configured provider "eye" that can take images whose endpoint reports the offered tools and then answers with "done"
       When the operator starts tellme with the prompt "Which tools can you use?"
       Then the request offered the read-image tool
+      And tellme exits successfully
+
+    Example: A provider that can take videos is also offered the read-video tool
+      Given the operator has a runnable tellme installation
+      And the runtime home is "ait-tmg"
+      And a configured provider "screen" that can take videos whose endpoint reports the offered tools and then answers with "done"
+      When the operator starts tellme with the prompt "Which tools can you use?"
+      Then the request offered the read-video tool
       And tellme exits successfully
 
   Rule: A removed tool is not offered
