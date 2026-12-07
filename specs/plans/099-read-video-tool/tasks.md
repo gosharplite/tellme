@@ -349,10 +349,12 @@
   - Dependencies: T039
   - Read: `README.md` -> *Design Intent & Direction* (the "a provider that declares the `vision` capability is additionally offered `read_image`" sentence)
   - Only do: add that a provider declaring `video` is additionally offered `read_video` (round 099; ADR 0069). Nothing else in the README.
-- [ ] T057 Run the full gate and the advisory checks
+- [X] T057 Run the full gate and the advisory checks
   - Dependencies: T001, T038, T040, T041–T056
   - Read: `specs/truth/techstack.md` -> *Dependency vulnerability scan* row
   - Run: `make check-full` (= `make verify` [twelve members incl. `verify-no-network`, `verify-architecture` header-only, `verify-params` 0 sites, `verify-adr-index`, `modelith-check`, `vulncheck` on Go ≥ 1.26.11] + the full E2E contract + `make test-race`), the topology audit (0 errors / 0 warnings), and the advisory `make modelith-drift` and `make dead-code` (no new findings). Confirm `go.mod` / `go.sum` unchanged. **Before the PR leaves draft** (follow-up review `7470307015`): confirm T002's slices + `gen.sh` are committed under `internal/infrastructure/tools/testdata/video/` (ADR 0069 and the techstack row state them in the present tense) and T055's domain-model change is in this PR.
+  - Gate record (2026-12-07, Go 1.26.11): `make check-full` exit 0 (3m51s) — `verify: OK` (twelve members; `vulncheck` "No vulnerabilities found."), the full E2E contract green, `test-race` "no data races detected". Topology audit PASSED (54 features · 21 root + 492 module rows · 2657 steps). Advisory `modelith-drift`: 28 terms anchored; advisory `dead-code` (vanilla): no findings. `go.mod`/`go.sum` unchanged vs `dev`. Pre-ready: T002's 13 fixture files committed; T055 in this PR.
+  - Two gate catches fixed on the way (test layer only, behaviour-preserving): `verify-params` arm (d) flagged the 27 unkeyed `sniffCase` rows in `video_test.go` (adjacent `mime`/`found` strings — a real swap hazard) → keyed fields, allow-list still empty; `lint`/cyclop flagged `readVideoCallResults` (18) and `t030CheckVertex` (22) → split into per-wire / per-step helpers.
 
 ## Pre-Delivery Inventory & Coverage Cross-Reference
 

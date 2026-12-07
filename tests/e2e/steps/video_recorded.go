@@ -134,7 +134,16 @@ func readVideoToolResult(body string) (string, bool) {
 //     `functionResponse` named read_video (the name plus its position in call
 //     order — the name alone is ambiguous once a step makes two read_video calls).
 func readVideoCallResults(body string) []string {
-	var out []string
+	if results, ok := oaiReadVideoResults(body); ok {
+		return results
+	}
+	return vertexReadVideoResults(body)
+}
+
+// oaiReadVideoResults binds each assistant `tool_calls` entry named read_video
+// to the `tool` message carrying its tool_call_id; ok is false when body is not
+// an OpenAI-compatible request (no `messages`).
+func oaiReadVideoResults(body string) ([]string, bool) {
 	var req struct {
 		Messages []struct {
 			Role       string          `json:"role"`
@@ -148,25 +157,34 @@ func readVideoCallResults(body string) []string {
 			} `json:"tool_calls"`
 		} `json:"messages"`
 	}
-	if json.Unmarshal([]byte(body), &req) == nil && len(req.Messages) > 0 {
-		for _, m := range req.Messages {
-			for _, tc := range m.ToolCalls {
-				if tc.Function.Name != readVideoName {
-					continue
-				}
-				for _, r := range req.Messages {
-					if r.Role == "tool" && r.ToolCallID == tc.ID {
-						var s string
-						if json.Unmarshal(r.Content, &s) != nil {
-							s = string(r.Content)
-						}
-						out = append(out, s)
-					}
-				}
+	if json.Unmarshal([]byte(body), &req) != nil || len(req.Messages) == 0 {
+		return nil, false
+	}
+	byID := map[string]string{}
+	for _, r := range req.Messages {
+		if r.Role != "tool" {
+			continue
+		}
+		var s string
+		if json.Unmarshal(r.Content, &s) != nil {
+			s = string(r.Content)
+		}
+		byID[r.ToolCallID] = s
+	}
+	var out []string
+	for _, m := range req.Messages {
+		for _, tc := range m.ToolCalls {
+			if r, found := byID[tc.ID]; tc.Function.Name == readVideoName && found {
+				out = append(out, r)
 			}
 		}
-		return out
 	}
+	return out, true
+}
+
+// vertexReadVideoResults pairs the n-th `functionCall` named read_video with the
+// n-th `functionResponse` named read_video (name + position in call order).
+func vertexReadVideoResults(body string) []string {
 	var vertex struct {
 		Contents []struct {
 			Parts []struct {

@@ -148,23 +148,41 @@ func t030CheckOpenAI(body, image, video string, wantImage, wantVideo []byte) err
 // `functionResponse` turn (which itself answers the preceding model
 // `functionCall` turn and carries no media), holding an image/* inlineData part
 // then a video/* inlineData part; no other entry carries inlineData.
+// t030VertexReq is the slice of a Vertex request body T030 reads.
+type t030VertexReq struct {
+	Contents []struct {
+		Role  string `json:"role"`
+		Parts []struct {
+			FunctionCall     json.RawMessage `json:"functionCall"`
+			FunctionResponse json.RawMessage `json:"functionResponse"`
+			InlineData       *struct {
+				MIMEType string `json:"mimeType"`
+				Data     string `json:"data"`
+			} `json:"inlineData"`
+		} `json:"parts"`
+	} `json:"contents"`
+}
+
 func t030CheckVertex(body, image, video string, wantImage, wantVideo []byte) error {
-	var req struct {
-		Contents []struct {
-			Role  string `json:"role"`
-			Parts []struct {
-				FunctionCall     json.RawMessage `json:"functionCall"`
-				FunctionResponse json.RawMessage `json:"functionResponse"`
-				InlineData       *struct {
-					MIMEType string `json:"mimeType"`
-					Data     string `json:"data"`
-				} `json:"inlineData"`
-			} `json:"parts"`
-		} `json:"contents"`
-	}
+	var req t030VertexReq
 	if err := json.Unmarshal([]byte(body), &req); err != nil {
 		return fmt.Errorf("decode the recorded request: %w", err)
 	}
+	mediaIdx, err := t030VertexMediaTurn(req, body)
+	if err != nil {
+		return err
+	}
+	media, err := t030VertexMedia(req, mediaIdx, body)
+	if err != nil {
+		return err
+	}
+	return t030CheckMedia("the user media turn after the functionResponse turn", media, image, video, wantImage, wantVideo)
+}
+
+// t030VertexMediaTurn finds the last functionResponse turn, checks it batches the
+// preceding call turn's results, and returns the index of the user media turn
+// that must follow it.
+func t030VertexMediaTurn(req t030VertexReq, body string) (int, error) {
 	respTurn := -1
 	for i, c := range req.Contents {
 		for _, p := range c.Parts {
@@ -174,10 +192,10 @@ func t030CheckVertex(body, image, video string, wantImage, wantVideo []byte) err
 		}
 	}
 	if respTurn < 0 {
-		return fmt.Errorf("the recorded request carries no functionResponse turn: %s", body)
+		return 0, fmt.Errorf("the recorded request carries no functionResponse turn: %s", body)
 	}
 	if respTurn == 0 {
-		return fmt.Errorf("the functionResponse turn has no preceding functionCall turn: %s", body)
+		return 0, fmt.Errorf("the functionResponse turn has no preceding functionCall turn: %s", body)
 	}
 	calls, responses := 0, 0
 	for _, p := range req.Contents[respTurn-1].Parts {
@@ -191,15 +209,21 @@ func t030CheckVertex(body, image, video string, wantImage, wantVideo []byte) err
 		}
 	}
 	if calls == 0 || calls != responses {
-		return fmt.Errorf("the round's tool results are not batched in one turn after the call turn (%d call(s), %d response(s) in the last response turn): %s", calls, responses, body)
+		return 0, fmt.Errorf("the round's tool results are not batched in one turn after the call turn (%d call(s), %d response(s) in the last response turn): %s", calls, responses, body)
 	}
 	mediaIdx := respTurn + 1
 	if mediaIdx >= len(req.Contents) {
-		return fmt.Errorf("no media turn follows the batched functionResponse turn: %s", body)
+		return 0, fmt.Errorf("no media turn follows the batched functionResponse turn: %s", body)
 	}
 	if req.Contents[mediaIdx].Role != "user" {
-		return fmt.Errorf("the entry after the functionResponse turn has role %q, want one user media turn: %s", req.Contents[mediaIdx].Role, body)
+		return 0, fmt.Errorf("the entry after the functionResponse turn has role %q, want one user media turn: %s", req.Contents[mediaIdx].Role, body)
 	}
+	return mediaIdx, nil
+}
+
+// t030VertexMedia collects the inlineData parts of the media turn, refusing any
+// inlineData part elsewhere in the request (split or misplaced media).
+func t030VertexMedia(req t030VertexReq, mediaIdx int, body string) ([]t030Media, error) {
 	var media []t030Media
 	for i, c := range req.Contents {
 		for _, p := range c.Parts {
@@ -207,21 +231,25 @@ func t030CheckVertex(body, image, video string, wantImage, wantVideo []byte) err
 				continue
 			}
 			if i != mediaIdx {
-				return fmt.Errorf("contents entry %d (%s) carries an inlineData part outside the one media turn after the results — the picture and the video must not be split or placed among the results: %s", i, c.Role, body)
+				return nil, fmt.Errorf("contents entry %d (%s) carries an inlineData part outside the one media turn after the results — the picture and the video must not be split or placed among the results: %s", i, c.Role, body)
 			}
 			data, err := base64.StdEncoding.DecodeString(p.InlineData.Data)
 			if err != nil {
-				return fmt.Errorf("decode an inlineData part: %w", err)
+				return nil, fmt.Errorf("decode an inlineData part: %w", err)
 			}
-			kind := p.InlineData.MIMEType
-			switch {
-			case strings.HasPrefix(kind, "image/"):
-				kind = "image"
-			case strings.HasPrefix(kind, "video/"):
-				kind = "video"
-			}
-			media = append(media, t030Media{kind: kind, data: data})
+			media = append(media, t030Media{kind: t030Kind(p.InlineData.MIMEType), data: data})
 		}
 	}
-	return t030CheckMedia("the user media turn after the functionResponse turn", media, image, video, wantImage, wantVideo)
+	return media, nil
+}
+
+// t030Kind maps a MIME type to the media kind T030 compares ("image"/"video").
+func t030Kind(mime string) string {
+	switch {
+	case strings.HasPrefix(mime, "image/"):
+		return "image"
+	case strings.HasPrefix(mime, "video/"):
+		return "video"
+	}
+	return mime
 }
