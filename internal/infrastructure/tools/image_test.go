@@ -47,21 +47,21 @@ func TestImageMIME(t *testing.T) {
 	}
 }
 
-// TestImageCeilingForFamily pins the single-owned family-aware ceiling (round
+// TestMediaCeilingForFamily pins the single-owned family-aware ceiling (round
 // 063; ADR 0033 D4): the Gemini/Vertex family is stricter than the
 // OpenAI-compatible family, and any other/empty label defaults to the latter.
-func TestImageCeilingForFamily(t *testing.T) {
-	if got := ImageCeilingForFamily("gemini"); got != geminiImageCeiling {
-		t.Errorf("gemini ceiling = %d, want %d", got, geminiImageCeiling)
+func TestMediaCeilingForFamily(t *testing.T) {
+	if got := MediaCeilingForFamily("gemini"); got != geminiMediaCeiling {
+		t.Errorf("gemini ceiling = %d, want %d", got, geminiMediaCeiling)
 	}
-	if got := ImageCeilingForFamily("openai"); got != openAIImageCeiling {
-		t.Errorf("openai ceiling = %d, want %d", got, openAIImageCeiling)
+	if got := MediaCeilingForFamily("openai"); got != openAIMediaCeiling {
+		t.Errorf("openai ceiling = %d, want %d", got, openAIMediaCeiling)
 	}
-	if got := ImageCeilingForFamily(""); got != openAIImageCeiling {
+	if got := MediaCeilingForFamily(""); got != openAIMediaCeiling {
 		t.Errorf("empty-family ceiling = %d, want the OpenAI-compatible default", got)
 	}
-	if geminiImageCeiling >= openAIImageCeiling {
-		t.Errorf("the Gemini ceiling must be stricter than the OpenAI-compatible one (%d vs %d)", geminiImageCeiling, openAIImageCeiling)
+	if geminiMediaCeiling >= openAIMediaCeiling {
+		t.Errorf("the Gemini ceiling must be stricter than the OpenAI-compatible one (%d vs %d)", geminiMediaCeiling, openAIMediaCeiling)
 	}
 }
 
@@ -74,8 +74,8 @@ func TestNewReadImageToolDefaultsCeiling(t *testing.T) {
 	if !ok {
 		t.Fatalf("NewReadImageTool returned %T, want readImage", tl)
 	}
-	if ri.maxBytes != openAIImageCeiling {
-		t.Errorf("maxBytes = %d, want the OpenAI-compatible default %d", ri.maxBytes, openAIImageCeiling)
+	if ri.maxBytes != openAIMediaCeiling {
+		t.Errorf("maxBytes = %d, want the OpenAI-compatible default %d", ri.maxBytes, openAIMediaCeiling)
 	}
 }
 
@@ -88,7 +88,7 @@ func TestReadImageReturnsMedia(t *testing.T) {
 	if err := os.WriteFile(p, pngHeader, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	tl := NewReadImageTool(openAIImageCeiling)
+	tl := NewReadImageTool(openAIMediaCeiling)
 	mt, ok := tl.(domaintools.MediaTool)
 	if !ok {
 		t.Fatalf("read_image must satisfy the tools.MediaTool capability (got %T)", tl)
@@ -119,7 +119,7 @@ func TestReadImageExecuteDelegatesTextOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	args, _ := json.Marshal(map[string]string{"filepath": p, "reason": "look"})
-	res, err := NewReadImageTool(openAIImageCeiling).Execute(context.Background(), string(args), domaintools.ByteBudget(1<<20))
+	res, err := NewReadImageTool(openAIMediaCeiling).Execute(context.Background(), string(args), domaintools.ByteBudget(1<<20))
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
@@ -136,7 +136,7 @@ func TestReadImageRefusesNotAPicture(t *testing.T) {
 	if err := os.WriteFile(p, []byte("just text"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	mt := NewReadImageTool(openAIImageCeiling).(domaintools.MediaTool)
+	mt := NewReadImageTool(openAIMediaCeiling).(domaintools.MediaTool)
 	args, _ := json.Marshal(map[string]string{"filepath": p, "reason": "look"})
 	res, media, err := mt.ExecuteMedia(context.Background(), string(args), domaintools.ByteBudget(1<<20))
 	if err != nil {
@@ -155,7 +155,7 @@ func TestReadImageRefusesNotAPicture(t *testing.T) {
 // is the loud refusal naming that limit, with no media.
 func TestReadImageRefusesOversize(t *testing.T) {
 	dir := t.TempDir()
-	limit := geminiImageCeiling // the stricter family ceiling, to prove it is honoured
+	limit := geminiMediaCeiling // the stricter family ceiling, to prove it is honoured
 	atLimit := filepath.Join(dir, "at.png")
 	if err := writeSparse(atLimit, pngHeader, limit); err != nil {
 		t.Fatal(err)

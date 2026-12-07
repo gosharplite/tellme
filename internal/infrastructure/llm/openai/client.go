@@ -213,7 +213,8 @@ func requestBody(s requestSpec) ([]byte, error) {
 // ADR 0032). A message with NO media returns the plain string content — so a
 // text-only turn is byte-identical to before. A message WITH media returns a
 // content ARRAY: a leading text part when the message states text, then one
-// inline base64 `image_url` block per media part (media-first).
+// inline base64 content part per media part (media-first): `image_url` for an
+// image, `video_url` for a video (round 099).
 func messageContent(m llm.Message) any {
 	if len(m.Media) == 0 {
 		return m.Content
@@ -223,12 +224,27 @@ func messageContent(m llm.Message) any {
 		parts = append(parts, map[string]any{"type": "text", "text": m.Content})
 	}
 	for _, mp := range m.Media {
-		parts = append(parts, map[string]any{
-			"type":      "image_url",
-			"image_url": map[string]any{"url": dataURI(mp)},
-		})
+		parts = append(parts, mediaContentPart(mp))
 	}
 	return parts
+}
+
+// mediaContentPart renders one media part as an inline data-URI content part:
+// a `video/*` part as a `video_url` part (round 099; ADR 0069 D3 — the
+// OpenAI-compatible servers' video extension, licensed by the provider's `VIDEO`
+// declaration), every other part as the round-062 `image_url` block — so
+// image-only bodies are byte-identical.
+func mediaContentPart(mp domaintools.MediaPart) map[string]any {
+	if strings.HasPrefix(mp.MIMEType, "video/") {
+		return map[string]any{
+			"type":      "video_url",
+			"video_url": map[string]any{"url": dataURI(mp)},
+		}
+	}
+	return map[string]any{
+		"type":      "image_url",
+		"image_url": map[string]any{"url": dataURI(mp)},
+	}
 }
 
 // dataURI renders an inline base64 data URI for one media part.

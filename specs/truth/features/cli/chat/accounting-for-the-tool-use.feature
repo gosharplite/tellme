@@ -81,6 +81,16 @@ Feature: Accounting for how the tools are used
       Then the review shows the tool "get_tree" was never used
       And tellme exits successfully
 
+    Example: The capability-gated read-video tool appears with no uses
+      # Round 099 (ADR 0069 D10): `read_video` is recordable whatever the selected provider declares, so the
+      # report lists it from the start — witnessed here, not only through the hand-kept union enumeration.
+      Given the operator has a runnable tellme installation
+      And the runtime home is "ait-tmg"
+      And the tool usage already records that the tool "read_files" was used 1 times with the outcome "succeeded"
+      When the operator reviews how the tools have been used
+      Then the review shows the tool "read_video" was never used
+      And tellme exits successfully
+
     Example: The operator reviews the tools before any use
       Given the operator has a runnable tellme installation
       And the runtime home is "ait-tmg"

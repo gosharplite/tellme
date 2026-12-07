@@ -122,3 +122,56 @@ func refusalFedBack(gw *fakeGateway) bool {
 	}
 	return false
 }
+
+// countingMediaTool is a media-producing fake that counts ExecuteMedia calls
+// (round 099): a MediaTool executes through ExecuteMedia, not Execute.
+type countingMediaTool struct {
+	name       string
+	executions int
+}
+
+func (c *countingMediaTool) Name() string        { return c.name }
+func (c *countingMediaTool) Description() string { return "fake media tool" }
+func (c *countingMediaTool) Parameters() json.RawMessage {
+	return json.RawMessage(`{"type":"object","properties":{}}`)
+}
+func (c *countingMediaTool) Contract() tools.ToolContract { return tools.ToolContract{} }
+func (c *countingMediaTool) Execute(context.Context, string, tools.ByteBudget) (string, error) {
+	c.executions++
+	return "ok", nil
+}
+func (c *countingMediaTool) ExecuteMedia(context.Context, string, tools.ByteBudget) (string, []tools.MediaPart, error) {
+	c.executions++
+	return "ok", []tools.MediaPart{{MIMEType: "video/mp4", Data: []byte("v")}}, nil
+}
+
+// TestRunRefusesReasonlessReadVideo is the round-099 witness for spec EC-005: the
+// universal *no reason, no go* gate is tool-agnostic, so a `read_video` call whose
+// reason does not render is REFUSED — ExecuteMedia never runs, no media rides the
+// request, and the recoverable `a reason is required` result is fed back.
+func TestRunRefusesReasonlessReadVideo(t *testing.T) {
+	gw := &fakeGateway{responses: []llm.Response{
+		{ToolCalls: []llm.ToolCall{{ID: "call_1", Name: "read_video", Arguments: `{"filepath":"clip.mp4"}`}}},
+		{Text: "done"},
+	}}
+	tool := &countingMediaTool{name: "read_video"}
+	a := &AgentLoop{
+		Gateway:  gw,
+		Registry: tools.NewRegistry(tool),
+		Lines:    fakeRenderer{renders: func(string) bool { return false }},
+	}
+	if _, err := a.Run(context.Background(), "watch clip.mp4", nil); err != nil {
+		t.Fatalf("a refusal must not fail the run: %v", err)
+	}
+	if tool.executions != 0 {
+		t.Fatalf("EC-005: a reason-less read_video call must NOT execute; executions=%d", tool.executions)
+	}
+	if !refusalFedBack(gw) {
+		t.Fatal("EC-005: the recoverable refusal must be fed back to the model as a tool message")
+	}
+	for _, m := range gw.calls[1].Messages {
+		if len(m.Media) > 0 {
+			t.Fatalf("EC-005: a refused read_video call must attach no media; message=%+v", m)
+		}
+	}
+}

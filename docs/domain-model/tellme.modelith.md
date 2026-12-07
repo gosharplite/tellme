@@ -34,12 +34,13 @@ The wire-protocol family backing a `Provider` — the compile-time-safe dispatch
 
 ### `ToolGate`
 
-The capability gate on a `Tool`'s availability (round 062; ADR 0032). A `vision` tool (`read_image`) is offered only to a `Provider` that declares `vision`; `none` is offered to every provider.
+The capability gate on a `Tool`'s availability (round 062; ADR 0032). A `vision` tool (`read_image`) is offered only to a `Provider` that declares `vision`; a `video` tool (`read_video`; round 099 / ADR 0069) only to one that declares `video`; `none` is offered to every provider.
 
 | Value | Definition |
 | --- | --- |
 | `none` | Always offered (the readers — incl. `search_files` — the write pair, `execute_command`, `list_skills`). |
 | `vision` | Offered only when the selected `Provider` declares `vision`. |
+| `video` | Offered only when the selected `Provider` declares `video` (round 099 / ADR 0069) — independently of `vision`. |
 
 ### `ToolOutcome`
 
@@ -249,6 +250,7 @@ An LLM backend reachable via one ProviderFamily. It carries a model id, a base U
 | `family` | ProviderFamily | _Derived:_ Resolved from the label. |
 | `model` | string | The model identifier sent on the wire. |
 | `vision` | boolean | Whether this provider accepts image input (YAML `VISION`, default false; round 062 / ADR 0032). Declared, never inferred from the model name or the family; when false the `read_image` `Tool` is not offered. Round 063 / ADR 0033: the single `VISION` key is honoured by **both** families — the OpenAI-compatible `image_url` block and the Gemini/Vertex `inlineData` blob. |
+| `video` | boolean | Whether this provider accepts video input (YAML `VIDEO`, default false; round 099 / ADR 0069). Declared, never inferred, and independent of `vision` — neither implies the other; when false the `read_video` `Tool` is not offered. Honoured by both families (a `video_url` part on the OpenAI-compatible wire, an `inlineData` blob on Gemini/Vertex). |
 
 **Invariants**
 
@@ -298,7 +300,7 @@ A guidance block (a SKILL.md file) under the `$TELL_ME_HOME/docs/skills/` catalo
 
 ### `Tool`
 
-A capability the model may invoke, advertised with a JSON argument schema. The surface is deliberately small: the reader family (`list_files`, `read_files`, `get_tree`, and the in-file content search `search_files` — round 071 / ADR 0043), the write pair (`write_file`, `replace_text`), `execute_command` (`bash -c`), and `list_skills`. When the selected `Provider` declares `vision`, one more tool is offered — `read_image`, which reads a local image and returns it **in-band** as an `ImageContent` (the shipped `tools.MediaPart` type; round 070 / ADR 0040) through the optional MediaTool capability. Every tool is bounded by the resource contract (`max_output_tokens` / `timeout` — default + param + ceiling) and requires a `reason`. There is no consent gate and no path boundary.
+A capability the model may invoke, advertised with a JSON argument schema. The surface is deliberately small: the reader family (`list_files`, `read_files`, `get_tree`, and the in-file content search `search_files` — round 071 / ADR 0043), the write pair (`write_file`, `replace_text`), `execute_command` (`bash -c`), and `list_skills`. When the selected `Provider` declares `vision`, one more tool is offered — `read_image`, which reads a local image and returns it **in-band** as an `ImageContent` (the shipped `tools.MediaPart` type; round 070 / ADR 0040) through the optional MediaTool capability. When it declares `video` (round 099 / ADR 0069) — independently of `vision` — `read_video` is offered too: it reads a local MP4 or WebM, recognised by its content (a video track), and returns it in-band the same way. Every tool is bounded by the resource contract (`max_output_tokens` / `timeout` — default + param + ceiling) and requires a `reason`. There is no consent gate and no path boundary.
 
 **Attributes**
 
@@ -306,13 +308,13 @@ A capability the model may invoke, advertised with a JSON argument schema. The s
 | --- | --- | --- |
 | `name` | string | The unique wire tool name. |
 | `requiresReason` | boolean | Always true — every tool call must carry a reason. |
-| `gate` | ToolGate | The capability gate (round 062 / ADR 0032): `vision` for `read_image` (offered only when the selected `Provider` declares `vision`), `none` otherwise — the readers (`list_files`, `read_files`, `get_tree`, `search_files`), the write pair, `execute_command`, and `list_skills` are always offered. |
+| `gate` | ToolGate | The capability gate (round 062 / ADR 0032): `vision` for `read_image` (offered only when the selected `Provider` declares `vision`), `video` for `read_video` (only when it declares `video`; round 099), `none` otherwise — the readers (`list_files`, `read_files`, `get_tree`, `search_files`), the write pair, `execute_command`, and `list_skills` are always offered. |
 
 **Invariants**
 
 - **tool-name-unique** — Each `Tool` has a unique name.
 - **tool-result-bounded** — Every tool bounds its own output at the source; the loop clamp is the backstop.
-- **tool-offered-only-when-capable** — `read_image` (its `gate` is `vision`) is offered to the model only when the selected `Provider` declares `vision`; the offered set is a function of the selected provider's capability.
+- **tool-offered-only-when-capable** — `read_image` (its `gate` is `vision`) is offered to the model only when the selected `Provider` declares `vision`, and `read_video` (its `gate` is `video`; round 099) only when it declares `video` — the two independently; the offered set is a function of the selected provider's capabilities.
 
 ### `ToolCall`
 
@@ -561,10 +563,28 @@ With a `Provider` that declares `vision`, the model calls `read_image`. The tool
 
 **Invariants touched**
 
-- **tool-offered-only-when-capable** — `read_image` (its `gate` is `vision`) is offered to the model only when the selected `Provider` declares `vision`; the offered set is a function of the selected provider's capability.
+- **tool-offered-only-when-capable** — `read_image` (its `gate` is `vision`) is offered to the model only when the selected `Provider` declares `vision`, and `read_video` (its `gate` is `video`; round 099) only when it declares `video` — the two independently; the offered set is a function of the selected provider's capabilities.
 - **image-kind-sniffed-from-content** — An `ImageContent`'s kind is resolved from the file's content (magic bytes), never the file name nor a declared MIME.
 - **image-inline-limit** — An image larger than the selected provider's family-aware inline ceiling is a loud refusal — never truncated and never partially sent; the OpenAI-compatible family allows 32 MiB, the Gemini/Vertex family 14 MiB (round 063).
 - **image-never-silently-dropped** — An image is carried on either family or the turn fails loudly; it is never silently lost.
+
+### Reading a local video
+
+With a `Provider` that declares `video` (round 099 / ADR 0069), the model calls `read_video`. The tool checks the selected family's inline ceiling, then resolves the file's kind from its content — an MP4 must hold a video track, a WebM must declare the `webm` document type and a video track — and returns the media in-band; the loop folds it onto the round's one media message, as for a picture. The family's wire carries it as a `video_url` part (OpenAI-compatible) or an `inlineData` blob (Gemini/Vertex). A provider without `video` is not offered the tool; an oversize or non-video file is a loud refusal that names what it found.
+
+**Actors:** Orchestrator, Tool, ToolCall, Provider
+
+**Steps**
+
+1. `Provider` returns a call to `read_video` carrying a `reason`.
+2. The tool enforces the selected provider's family-aware inline ceiling, then resolves the file's kind from its content (a video track).
+3. The tool returns the video in-band; the loop folds the round's media onto one `user` message after all the round's `tool` results.
+4. The adapter serializes the video on the family's wire (`video_url` / `inlineData`); the `Provider` sees it and the turn completes.
+
+**Invariants touched**
+
+- **tool-offered-only-when-capable** — `read_image` (its `gate` is `vision`) is offered to the model only when the selected `Provider` declares `vision`, and `read_video` (its `gate` is `video`; round 099) only when it declares `video` — the two independently; the offered set is a function of the selected provider's capabilities.
+- **call-requires-a-reason** — A tool call MUST carry a renderable `reason`; a reason-less call is refused (it never executes).
 
 ### Listing and using skills
 

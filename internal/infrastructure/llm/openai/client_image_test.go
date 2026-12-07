@@ -112,3 +112,64 @@ func TestCompleteCarriesImageOnTheWire(t *testing.T) {
 		t.Errorf("media-bearing message content = %s, want a JSON array", last.Content)
 	}
 }
+
+// goldenPrior is the round-099 NFR-002 fixture: a turn that read ONE picture.
+func goldenPrior() []llm.Message {
+	png := domaintools.MediaPart{MIMEType: "image/png", Data: []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}}
+	return []llm.Message{
+		{Role: "user", Content: "look"},
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "call_1", Name: "read_image", Arguments: `{"filepath":"a.png","reason":"r"}`}}},
+		{Role: "tool", Content: "Successfully read image", ToolCallID: "call_1"},
+		{Role: "user", Media: []domaintools.MediaPart{png}},
+	}
+}
+
+// TestRequestBody_TextAndImageOnlyAreByteIdenticalToPreRound is the round-099
+// witness for spec NFR-002 / SC-004 (I-1): with no VIDEO part, the OpenAI-
+// compatible request body equals, byte for byte, the body the PRE-ROUND tree
+// (dev d24223f) produced for the same input — text-only and image-only.
+func TestRequestBody_TextAndImageOnlyAreByteIdenticalToPreRound(t *testing.T) {
+	cases := []struct {
+		name  string
+		prior []llm.Message
+		want  string
+	}{
+		{"text-only", []llm.Message{{Role: "user", Content: "a"}, {Role: "assistant", Content: "b"}},
+			`{"messages":[{"content":"a","role":"user"},{"content":"b","role":"assistant"},{"content":"p","role":"user"}],"model":"m"}`},
+		{"image-only", goldenPrior(),
+			`{"messages":[{"content":"look","role":"user"},{"content":"","role":"assistant","tool_calls":[{"function":{"arguments":"{\"filepath\":\"a.png\",\"reason\":\"r\"}","name":"read_image"},"id":"call_1","type":"function"}]},{"content":"Successfully read image","role":"tool","tool_call_id":"call_1"},{"content":[{"image_url":{"url":"data:image/png;base64,iVBORw0KGgo="},"type":"image_url"}],"role":"user"},{"content":"p","role":"user"}],"model":"m"}`},
+	}
+	for _, c := range cases {
+		body, err := requestBody(requestSpec{Model: "m", Prompt: "p", Prior: c.prior})
+		if err != nil {
+			t.Fatalf("%s: requestBody: %v", c.name, err)
+		}
+		if string(body) != c.want {
+			t.Errorf("NFR-002: the %s request body drifted from the pre-round golden:\n got %s\nwant %s", c.name, body, c.want)
+		}
+	}
+}
+
+// TestMessageContentRendersVideoAsVideoURL is the round-099 witness for spec
+// NFR-001 / FR-004 (ADR 0069 D3): a `video/*` media part is serialized as a
+// `video_url` data-URI part — never as an `image_url` block — while an image part
+// in the same message keeps `image_url`, in call order.
+func TestMessageContentRendersVideoAsVideoURL(t *testing.T) {
+	img := domaintools.MediaPart{MIMEType: "image/png", Data: []byte{0x89, 'P', 'N', 'G'}}
+	vid := domaintools.MediaPart{MIMEType: "video/mp4", Data: []byte{0, 0, 0, 8, 'f', 't', 'y', 'p'}}
+	got, ok := messageContent(llm.Message{Role: "user", Media: []domaintools.MediaPart{img, vid}}).([]any)
+	if !ok || len(got) != 2 {
+		t.Fatalf("NFR-001: want a 2-part content array, got %#v", got)
+	}
+	first, second := got[0].(map[string]any), got[1].(map[string]any)
+	if first["type"] != "image_url" {
+		t.Errorf("NFR-001: the image part type = %v, want image_url", first["type"])
+	}
+	if second["type"] != "video_url" {
+		t.Fatalf("NFR-001: the video part type = %v, want video_url (a video must never ride an image_url block)", second["type"])
+	}
+	url, _ := second["video_url"].(map[string]any)["url"].(string)
+	if want := "data:video/mp4;base64," + base64.StdEncoding.EncodeToString(vid.Data); url != want {
+		t.Errorf("NFR-001: video data URI = %q, want %q", url, want)
+	}
+}

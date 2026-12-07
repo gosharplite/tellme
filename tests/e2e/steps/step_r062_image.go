@@ -167,8 +167,9 @@ type recordedImage struct {
 
 // recordedImages extracts every image from a recorded request body on either
 // family: the OpenAI-compatible inline `image_url` data URI, or the
-// Vertex/Gemini `inlineData` blob. An image is either carried or it is not — no
-// other shape exists.
+// Vertex/Gemini `inlineData` blob whose `mimeType` starts with `image/` (round
+// 099: a `video/*` `inlineData` part is not an image block). An image is either
+// carried or it is not — no other shape exists.
 func recordedImages(body string) []recordedImage {
 	var out []recordedImage
 	// OpenAI-compatible: messages[].content[] with an image_url data URI.
@@ -212,7 +213,7 @@ func recordedImages(body string) []recordedImage {
 	if json.Unmarshal([]byte(body), &vertex) == nil {
 		for _, c := range vertex.Contents {
 			for _, p := range c.Parts {
-				if p.InlineData == nil {
+				if p.InlineData == nil || !strings.HasPrefix(p.InlineData.MIMEType, "image/") {
 					continue
 				}
 				data, err := base64.StdEncoding.DecodeString(p.InlineData.Data)
