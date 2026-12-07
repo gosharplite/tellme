@@ -89,7 +89,7 @@ DELIVERED / FROZEN**; `dev` clean; no round open.
 
 ### Open items (non-blocking)
 
-- **Live spot-check** of `read_video` against a real video-reading endpoint — the non-gating closeout step in ADR 0069 *Verification*; not yet run.
+- ~~Live spot-check~~ — **done, passed** (2026-12-07, after the closeout; see *Live check* below).
 - **Intermittent E2E timing failure (pre-existing)**: one `check-full` run failed `prompting-with-suggestions.feature:91` ("The operator accepts the current suggestion into the editor") — the suggestion rendered but the scripted Tab landed before it was live. No TUI/suggestion code changed this round; it passed 5/5 alone and in the next full runs. If it recurs, home it on a live issue.
 - Deferrals of this round live in **ADR 0069 §Forward** (RF-069-1…6) — disclosures, not tasking.
 
@@ -100,4 +100,20 @@ DELIVERED / FROZEN**; `dev` clean; no round open.
 
 ### PM follow-ups
 
-- None required — spec, acceptance, and truth were reconciled within the round; the live spot-check is an operator step.
+- None required — spec, acceptance, and truth were reconciled within the round.
+
+---
+
+## Live check after the closeout (2026-12-07, ~13:01 UTC+8)
+
+The non-gating **live spot-check** of ADR 0069 *Verification* was run and **passed** ([PR #213 comment `7472344406`](https://github.com/gosharplite/tellme/pull/213#issuecomment-7472344406)):
+
+| Run | Result |
+| --- | --- |
+| Setup | `tellme` from `dev` `4387841` (post-merge); one `TYPE: "openai"` provider with `VISION: true` + `VIDEO: true` → a self-hosted **llama.cpp `b13024`** `llama-server` (Qwen4-35B-A3B GGUF + vision projector, `ffmpeg` in the image; `/props` → `video: true`) |
+| MP4 | llama.cpp's `tools/mtmd/test-3.mp4` (661,813 B, 10 s, H.264) → `read_video` reported `video/mp4`; the next request's **measured** prompt grew **+3,141 tokens** (2,296 → 5,437; a direct API call with the clip costs 3,080) — decoded server-side; exit 0 |
+| WebM | the same clip as VP9 + Opus (483,116 B) → `video/webm`; the same **+3,141 tokens**; exit 0 |
+
+**Observations (no defect; not tasking):** the pre-flight estimate over-reports video as designed (ADR 0069 D7 / Q1) — `~222,692` estimated vs `5,437` measured for the MP4, and in the WebM run (where the model chose to cut frames with `ffmpeg` and `read_image` them) the estimate passed the 1,048,576 context while `21,423` were measured; display-only — a live issue if operators find it misleading. A positional prompt with an open stdin waits for stdin (the existing piped-input path) — scripted live runs pass `</dev/null`.
+
+**Round 099 has no outstanding item.**
