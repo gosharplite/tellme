@@ -340,12 +340,12 @@
 
 **Goal**: land the same-PR records the round owes (ADR 0041) and pass the full local gate.
 
-- [ ] T055 Update the product domain model and re-render
+- [X] T055 Update the product domain model and re-render
   - Dependencies: T040
   - Read: `research.md` -> Decision 12 · `docs/domain-model/tellme.modelith.yaml` · `docs/domain-model/README.md`
   - Only do: add the `video` value to the `ToolGate` enum; add `Provider.video` (boolean, "declared, never inferred; independent of `vision`"); name `read_video` in the `Tool` definition and its `gate` attribute; extend the `tool-offered-only-when-capable` invariant to `read_video`; add a scenario *Reading a local video* (steps mirroring *Reading a local image*). Run `make modelith-render`; `modelith lint` 0 errors / 0 warnings; `make modelith-check` no drift.
   - Do not: hand-edit the `.md`; touch the quality or environment models.
-- [ ] T056 Update the README's offered-tool summary
+- [X] T056 Update the README's offered-tool summary
   - Dependencies: T039
   - Read: `README.md` -> *Design Intent & Direction* (the "a provider that declares the `vision` capability is additionally offered `read_image`" sentence)
   - Only do: add that a provider declaring `video` is additionally offered `read_video` (round 099; ADR 0069). Nothing else in the README.
