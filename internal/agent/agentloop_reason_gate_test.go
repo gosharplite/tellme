@@ -166,6 +166,9 @@ func TestRunRefusesReasonlessReadVideo(t *testing.T) {
 	if tool.executions != 0 {
 		t.Fatalf("EC-005: a reason-less read_video call must NOT execute; executions=%d", tool.executions)
 	}
+	if !refusalFedBack(gw) {
+		t.Fatal("EC-005: the recoverable refusal must be fed back to the model as a tool message")
+	}
 	for _, m := range gw.calls[1].Messages {
 		if len(m.Media) > 0 {
 			t.Fatalf("EC-005: a refused read_video call must attach no media; message=%+v", m)

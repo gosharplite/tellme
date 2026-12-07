@@ -72,10 +72,10 @@ func recordedMediaParts(body string) []recordedMedia {
 				if p.InlineData == nil {
 					continue
 				}
-				data, err := base64.StdEncoding.DecodeString(p.InlineData.Data)
-				if err != nil {
-					continue
-				}
+				// A part whose data does not decode is still a media part (data nil),
+				// so "carried no video" cannot pass on a malformed video/* blob
+				// (PR #213 review).
+				data, _ := base64.StdEncoding.DecodeString(p.InlineData.Data)
 				out = append(out, recordedMedia{mime: p.InlineData.MIMEType, data: data, part: "inlineData"})
 			}
 		}

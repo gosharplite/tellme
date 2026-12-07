@@ -231,7 +231,8 @@ Feature: Reading a local video with the agent
       And the workspace holds a video file "clip.mp4" in the MP4 format
       And a configured provider "screen" that can take videos and whose endpoint asks tellme to read the video "clip.mp4" and then rejects the request that carries it
       When the operator starts tellme with the prompt "What happens in clip.mp4?"
-      Then tellme refuses to proceed
+      Then the request carried the video file "clip.mp4"
+      And tellme refuses to proceed
       And tellme explains on stderr that "the provider request failed"
       And tellme exits with the provider error code
       And tellme says nothing about the video setting

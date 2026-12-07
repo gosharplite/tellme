@@ -80,6 +80,12 @@ func tTracks(trackTypes ...byte) []byte {
 
 var tCluster = tEl(ebmlClusterID, []byte{0xE7, 0x81, 0x00})
 
+// tElLong frames one EBML element with a 2-byte size (up to 16383 bytes).
+func tElLong(id []byte, body []byte) []byte {
+	size := []byte{0x40 | byte(len(body)>>8), byte(len(body))}
+	return append(append(append([]byte{}, id...), size...), body...)
+}
+
 // sniffCase is one row of the sniff matrix: exactly one of mime / found is set.
 type sniffCase struct {
 	name  string
@@ -112,6 +118,12 @@ func sniffMatrix(t testing.TB) []sniffCase {
 		{name: "real m4a", data: realHeader(t, "audio.m4a.header"), mime: "", found: foundMP4NoVideo},
 		{name: "real vp9 webm", data: realHeader(t, "vp9.webm.header"), mime: videoMIMEWebM, found: ""},
 		{name: "real opus-only webm", data: realHeader(t, "opus_only.webm.header"), mime: "", found: foundWebMNoVideo},
+		{name: "real audio-first two-track mp4", data: realHeader(t, "audio_first.mp4.header"), mime: videoMIMEMP4, found: ""},
+		// PR #213 review: rows that exercise a box BEFORE moov and a video track that is NOT the first trak.
+		{name: "mdat before moov", data: append(append(tFtyp("isom"), tBox("mdat", []byte("payload"))...), tMoov("vide")...), mime: videoMIMEMP4, found: ""},
+		{name: "sound trak before video trak", data: append(tFtyp("isom"), tBox("moov", tBox("trak", tBox("mdia", tHdlr("soun"))), tBox("trak", tBox("mdia", tHdlr("vide"))))...), mime: videoMIMEMP4, found: ""},
+		{name: "ebml header past the 4 KiB cap", data: append(tElLong(ebmlHeaderID, append(tElLong([]byte{0xEC}, make([]byte, 4200)), tEl(ebmlDocTypeID, []byte("webm"))...)), tEl(ebmlSegmentID, tTracks(1))...), mime: "", found: foundUnknown}, // a valid video Segment follows, so only the cap refuses it
+		{name: "subtitle-only webm", data: tWebM([]byte("webm"), nil, false, tTracks(17)), mime: "", found: foundWebMNoVideo},
 		// Synthetic edge rows.
 		{name: "largesize moov", data: append(tFtyp("isom"), tLargeBox("moov", tBox("trak", tBox("mdia", tHdlr("vide"))))...), mime: videoMIMEMP4, found: ""},
 		{name: "size-0 last box", data: sizeZeroMoov, mime: videoMIMEMP4, found: ""},
@@ -241,6 +253,44 @@ func TestReadVideoReadsAnyPathAndAttachesTheFileItself(t *testing.T) {
 	}
 	if media[0].MIMEType != videoMIMEMP4 || !bytes.Equal(media[0].Data, data) {
 		t.Errorf("I-5: the attached bytes must be the file's own bytes (%d) as video/mp4, got %d bytes as %q", len(data), len(media[0].Data), media[0].MIMEType)
+	}
+}
+
+// TestReadVideoKindComesFromContentNotName is the round-099 witness for "the kind
+// comes from the file's content, never its name" on BOTH formats (PR #213
+// review): WebM bytes under a `.mp4` name are WebM, MP4 bytes under `.webm` MP4.
+func TestReadVideoKindComesFromContentNotName(t *testing.T) {
+	dir := t.TempDir()
+	for _, c := range []struct {
+		name string
+		data []byte
+		mime string
+	}{
+		{name: "looks.mp4", data: tWebM([]byte("webm"), nil, false, tTracks(1)), mime: videoMIMEWebM},
+		{name: "looks.webm", data: append(tFtyp("isom"), tMoov("vide")...), mime: videoMIMEMP4},
+	} {
+		p := filepath.Join(dir, c.name)
+		if err := os.WriteFile(p, c.data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		text, media, err := execVideo(t, 0, p)
+		if err != nil || len(media) != 1 || media[0].MIMEType != c.mime {
+			t.Errorf("FR-002: %s must be read as %s from its content, got %q (%d media, err %v)", c.name, c.mime, text, len(media), err)
+		}
+	}
+}
+
+// TestReadVideoDanglingPathIsALoudError covers spec EC-004's "unreadable" class
+// in a way no privilege can bypass: a dangling symlink cannot be opened, even as
+// root, so read_video returns a loud recoverable error with no media.
+func TestReadVideoDanglingPathIsALoudError(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "dangling.mp4")
+	if err := os.Symlink(filepath.Join(t.TempDir(), "missing.mp4"), p); err != nil {
+		t.Fatal(err)
+	}
+	_, media, err := execVideo(t, 0, p)
+	if err == nil || media != nil || !strings.Contains(err.Error(), "read_video") {
+		t.Errorf("EC-004: an unopenable path must be a loud read_video error with no media, got err %v, %d media", err, len(media))
 	}
 }
 

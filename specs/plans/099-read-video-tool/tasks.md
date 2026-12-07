@@ -289,6 +289,8 @@
     - red: `(handler_type read at box offset 12) video_test.go:147: sniff "real faststart mp4": got (mime "", found "an MP4-family file with no video track") — all four real MP4 rows red`
     - red: `(ftyp-only) video_test.go:147: sniff "real audio-only isom mp4": got (mime "video/mp4") — also m4a, heic, avif`
     - red: `(WebM track check dropped) video_test.go:147: sniff "real opus-only webm": got (mime "video/webm") — also cluster-before-tracks`
+  - PR #213 implementation-review fold (2026-12-07): the slicer now keeps every top-level box in its original order (`mdat` header kept, payload dropped), so `mp4_moov_at_end` really is `ftyp free mdat moov`; new rows — real `audio_first.mp4` (`soun` trak before `vide`), synthetic `mdat` before `moov`, synthetic sound-then-video traks, an EBML header past the 4 KiB cap followed by a valid video Segment, a subtitle-only WebM (TrackType 17). The reviewer's mutants now red: give-up-at-first-non-`moov` → `real moov-at-end mp4`; first-`trak`-only → `real audio-first two-track mp4`; header cap removed → `ebml header past the 4 KiB cap` (the cap row first passed vacuously — no Segment followed — and was fixed); `TrackType != 2` → `subtitle-only webm`. Plus `TestReadVideoKindComesFromContentNotName` (WebM under `.mp4`, MP4 under `.webm`) and `TestReadVideoDanglingPathIsALoudError` (EC-004 unreadable class, runs even as root).
+
 - [X] T049 [WITNESS] Both walkers never panic, loop, or over-allocate on arbitrary bytes
   - Dependencies: T048 · Read: `research.md` -> Decisions 4, 5, 11
   - Test Scope: `internal/infrastructure/tools/video_fuzz_test.go` — `FuzzSniffVideo` seeded with every T048 fixture (real and synthetic); seeds run under plain `go test` (no `-fuzz` flag in any gate)
@@ -296,10 +298,11 @@
   - Target: `internal/infrastructure/tools/video.go`
   - Witness record (2026-12-07): falsifier applied → red; reverted → green.
     - red: `(size<header guard removed) FuzzSniffVideo: a seeded box panicked (stack at video_fuzz_test.go:25)`
-    - red: `(sizes compared as int) FuzzSniffVideo: the seeded near-2^64 largesize panicked (stack at video_fuzz_test.go:25)`
+    - red: `(the remaining-bound comparison done in int: if size < header || int(size) > int(remaining)) FuzzSniffVideo: the seeded near-2^64 largesize wraps negative, passes the check, and the next read panics (stack at video_fuzz_test.go:25)`
+    - restated after the PR #213 review: the reviewer's variant — BOTH comparisons in int (`isz < int(header) || isz > int(remaining)`) — does NOT red on 64-bit, because a wrapped negative is caught by `< header`; the falsifier is the single int comparison above, or the overflow form `c.off+int(size) > c.end` (also red, re-verified 2026-12-07).
 - [X] T050 [WITNESS] `read_video` honours the reader resource contract: a 30 s default and a nil-error result at its deadline
   - Dependencies: T037 · Read: `spec.md` -> FR-001 · `specs/truth/techstack.md` -> *Video filesystem tool* row
-  - Test Scope: `internal/infrastructure/tools/video_test.go` (`Contract().DefaultTimeout == readerDefaultTimeout`; the schema's `timeout` default) · `internal/agent/agentloop_media_test.go` (a `read_video` whose context expires returns a nil-error "stopped" result classified `timeout`, never `error`)
+  - Test Scope: `internal/infrastructure/tools/video_test.go` (`Contract().DefaultTimeout` is 30 s; the schema advertises it; at an expired deadline `ExecuteMedia` returns the nil-error `timeoutMarker` result). *(Corrected after the PR #213 review: an agent-loop "classified `timeout`" pin was named here but never written — that classification is the loop's existing, tool-agnostic round-026 rule (`call-outcome-classified-structurally`), which a nil-error result at the deadline satisfies; it is not re-pinned per tool.)*
   - Falsifier: return `ToolContract{}` (the zero default) → red; return `ctx.Err()` as the error on expiry → the outcome is classified `error` and the pin reds.
   - Target: `internal/infrastructure/tools/video.go`
   - Witness record (2026-12-07): falsifier applied → red; reverted → green.
@@ -392,33 +395,33 @@ NOOP rows contribute no task.
 
 | Claim ID | Source Spec / Truth Anchor | Claimed Effect (Atomic Effect Claim) | Witness Type | Bound Task / Decision Record | Discriminating Falsifier | Status |
 |---|---|---|---|---|---|---|
-| CLM-001 | FR-001 | `read_video` is declared with required `filepath` + `reason`, `required ⊆ properties` | `[BDD-GREEN]` + `[WITNESS]` | T037 (`the request offered the read-video tool`) · T040 (schema tests over the capability-maximal set) | drop `reason` from `required` | pending |
-| CLM-002 | FR-001, I-3 | the reader resource contract: a 30 s default and a nil-error timeout result | `[WITNESS]` | T050 | zero `ToolContract`; return `ctx.Err()` | pending |
-| CLM-003 | FR-002, R-1 | MP4 with a `vide` track → `video/mp4`, any brand, `moov` before or after `mdat` | `[BDD-GREEN]` + `[WITNESS]` | T037 · T048 (real headers) | `handler_type` at offset 12; `ftyp`-only check | pending |
-| CLM-004 | FR-002, Q2, R-2 | WebM with `DocType webm` **and** a video track → `video/webm` | `[BDD-GREEN]` + `[WITNESS]` | T037 · T048 | drop the track check | pending |
-| CLM-005 | FR-003, EC-002, EC-003, EC-008 | every non-video input is a recoverable `ERROR:` naming the found kind; nothing attached | `[BDD-GREEN]` + `[WITNESS]` | T037 (outline + Gemini refusal) · T048 | accept any EBML as WebM | pending |
-| CLM-006 | EC-004 | an empty, truncated, or unreadable file is a loud recoverable error | `[WITNESS]` | T048 (empty, truncated, permission-denied rows) | treat a read error as success with no media | pending |
-| CLM-007 | EC-009 | legacy QuickTime without a leading `ftyp` → `unknown content` | `[WITNESS]` | T048 | accept a first `moov`/`mdat`/`wide` box | pending |
-| CLM-008 | FR-004, NFR-001 | `video/*` → `video_url` on the OpenAI-compatible wire | `[BDD-GREEN]` + `[WITNESS]` | T037 · T043 | revert to `image_url` | pending |
-| CLM-009 | FR-005, FR-010, EC-001, R-3 | the selected family's ceiling (32 / 14 MiB), inclusive, refuses before the wire and names its figure | `[BDD-GREEN]` + `[WITNESS]` | T037 (both families, MiB asserted) · T047 | `>` → `>=`; swap ceilings | pending |
-| CLM-010 | EC-010 | the size refusal wins over the kind refusal | `[WITNESS]` | T047 | sniff before the size check | pending |
-| CLM-011 | FR-006 | `VIDEO` defaults false; absent ⇒ not offered (both families) | `[BDD-GREEN]` | T037 (`neither` + Gemini not-declared Examples) | default the field to true | pending |
-| CLM-012 | FR-007, SC-003 | `VIDEO` and `VISION` gate their tools independently; order base → image → video | `[BDD-GREEN]` + `[WITNESS]` | T037 · T039 · T054 | gate `read_video` on `Vision`; swap appends | pending |
-| CLM-013 | FR-008 | `--tool-usage` lists `read_video` | `[BDD-GREEN]` | T039 (the new accounting Example + the union row) | drop `Video: true` from the union spec | pending |
-| CLM-014 | FR-009 | `video/*` → `inlineData` with its own `mimeType` on Gemini/Vertex | `[BDD-GREEN]` + `[WITNESS]` | T037 (MP4 + WebM) · T044 | hard-code `image/png` | pending |
-| CLM-015 | FR-011 | one media message, call order, after all `tool` results — both families | `[BDD-GREEN]` + `[WITNESS]` | T037 (both families) · T045 | prepend instead of append | pending |
-| CLM-016 | FR-012 | a video counts as an equally sized image in the estimate | `[WITNESS]` | T041 | skip `video/*` in `EstimateTokens` | pending |
-| CLM-017 | NFR-002, SC-004, I-1 | text-only / image-only bodies byte-identical on both families | `[WITNESS]` | T042 | all media → `video_url`; add `videoMetadata` | pending |
-| CLM-018 | NFR-003 | every gate check is hermetic | `[WITNESS]` | T057 (`verify-no-network` + the E2E network guard — existing zero-tolerance gates) | a step that dials a real host → `network_guard_test` reds | pending |
-| CLM-019 | NFR-004 | video bytes are never persisted | `[WITNESS]` | T046 | base64 into `Step.Result` | pending |
-| CLM-020 | EC-005 | a reason-less `read_video` call never executes | `[WITNESS]` | T052 | exempt `read_video` from the gate | pending |
-| CLM-021 | EC-006 | a stale `read_video` call without `VIDEO` takes the unknown-tool fold-back | `[WITNESS]` | T053 | append `read_video` unconditionally | pending |
-| CLM-022 | EC-007, Q3 | a rejected video request fails as any provider failure; no `VIDEO` hint | `[BDD-GREEN]` | T037 (the rejecting-endpoint Example, pinned 400 body) | add a hint naming `VIDEO` | pending |
-| CLM-023 | I-2 | no path boundary — a path outside the working directory is read | `[WITNESS]` | T051 | refuse out-of-tree paths | pending |
-| CLM-024 | I-5 | the attached bytes are the file's own bytes | `[BDD-GREEN]` + `[WITNESS]` | T037 (decoded bytes == file bytes) · T051 | attach only the header slice | pending |
-| CLM-025 | techstack *Video filesystem tool* row — the walkers' safety rules | never panic, loop, or allocate from a declared size | `[WITNESS]` | T049 | drop the size-vs-header guard; convert `largesize` to `int` first | pending |
-| CLM-026 | SC-001, SC-002 | both families carry the video; all ten refusal fixtures attach nothing | `[BDD-GREEN]` + `[WITNESS]` | T037 · T048 | as CLM-003/004/005/014 | pending |
-| CLM-027 | SC-005 | each changed behaviour has a reproduced falsifier | `[WITNESS]` | T041–T054 (DoD: red-then-green recorded) | — (the Status column) | pending |
-| CLM-028 | SC-006 | the full gate green; audit clean; no model drift; no dependency added | `[WITNESS]` | T055 · T057 | — (the gates are the witnesses) | pending |
+| CLM-001 | FR-001 | `read_video` is declared with required `filepath` + `reason`, `required ⊆ properties` | `[BDD-GREEN]` + `[WITNESS]` | T037 (`the request offered the read-video tool`) · T040 (schema tests over the capability-maximal set) | drop `reason` from `required` | green (T037–T040 Test Scope) |
+| CLM-002 | FR-001, I-3 | the reader resource contract: a 30 s default and a nil-error timeout result | `[WITNESS]` | T050 | zero `ToolContract`; return `ctx.Err()` | green (T037–T040) + witnessed (T050) |
+| CLM-003 | FR-002, R-1 | MP4 with a `vide` track → `video/mp4`, any brand, `moov` before or after `mdat` | `[BDD-GREEN]` + `[WITNESS]` | T037 · T048 (real headers) | `handler_type` at offset 12; `ftyp`-only check | green (T037–T040) + witnessed (T048) |
+| CLM-004 | FR-002, Q2, R-2 | WebM with `DocType webm` **and** a video track → `video/webm` | `[BDD-GREEN]` + `[WITNESS]` | T037 · T048 | drop the track check | green (T037–T040) + witnessed (T048) |
+| CLM-005 | FR-003, EC-002, EC-003, EC-008 | every non-video input is a recoverable `ERROR:` naming the found kind; nothing attached | `[BDD-GREEN]` + `[WITNESS]` | T037 (outline + Gemini refusal) · T048 | accept any EBML as WebM | green (T037–T040) + witnessed (T048) |
+| CLM-006 | EC-004 | an empty, truncated, or unreadable file is a loud recoverable error | `[WITNESS]` | T048 (empty, truncated, permission-denied rows) | treat a read error as success with no media | green (T037–T040) + witnessed (T048) |
+| CLM-007 | EC-009 | legacy QuickTime without a leading `ftyp` → `unknown content` | `[WITNESS]` | T048 | accept a first `moov`/`mdat`/`wide` box | green (T037–T040) + witnessed (T048) |
+| CLM-008 | FR-004, NFR-001 | `video/*` → `video_url` on the OpenAI-compatible wire | `[BDD-GREEN]` + `[WITNESS]` | T037 · T043 | revert to `image_url` | green (T037–T040) + witnessed (T043) |
+| CLM-009 | FR-005, FR-010, EC-001, R-3 | the selected family's ceiling (32 / 14 MiB), inclusive, refuses before the wire and names its figure | `[BDD-GREEN]` + `[WITNESS]` | T037 (both families, MiB asserted) · T047 | `>` → `>=`; swap ceilings | green (T037–T040) + witnessed (T047) |
+| CLM-010 | EC-010 | the size refusal wins over the kind refusal | `[WITNESS]` | T047 | sniff before the size check | green (T037–T040) + witnessed (T047) |
+| CLM-011 | FR-006 | `VIDEO` defaults false; absent ⇒ not offered (both families) | `[BDD-GREEN]` | T037 (`neither` + Gemini not-declared Examples) | default the field to true | green (T037–T040 Test Scope) |
+| CLM-012 | FR-007, SC-003 | `VIDEO` and `VISION` gate their tools independently; order base → image → video | `[BDD-GREEN]` + `[WITNESS]` | T037 · T039 · T054 | gate `read_video` on `Vision`; swap appends | green (T037–T040) + witnessed (T054) |
+| CLM-013 | FR-008 | `--tool-usage` lists `read_video` | `[BDD-GREEN]` | T039 (the new accounting Example + the union row) | drop `Video: true` from the union spec | green (T037–T040 Test Scope) |
+| CLM-014 | FR-009 | `video/*` → `inlineData` with its own `mimeType` on Gemini/Vertex | `[BDD-GREEN]` + `[WITNESS]` | T037 (MP4 + WebM) · T044 | hard-code `image/png` | green (T037–T040) + witnessed (T044) |
+| CLM-015 | FR-011 | one media message, call order, after all `tool` results — both families | `[BDD-GREEN]` + `[WITNESS]` | T037 (both families) · T045 | prepend instead of append | green (T037–T040) + witnessed (T045) |
+| CLM-016 | FR-012 | a video counts as an equally sized image in the estimate | `[WITNESS]` | T041 | skip `video/*` in `EstimateTokens` | green (T037–T040) + witnessed (T041) |
+| CLM-017 | NFR-002, SC-004, I-1 | text-only / image-only bodies byte-identical on both families | `[WITNESS]` | T042 | all media → `video_url`; add `videoMetadata` | green (T037–T040) + witnessed (T042) |
+| CLM-018 | NFR-003 | every gate check is hermetic | `[WITNESS]` | T057 (`verify-no-network` + the E2E network guard — existing zero-tolerance gates) | a step that dials a real host → `network_guard_test` reds | witnessed — T057 gate record |
+| CLM-019 | NFR-004 | video bytes are never persisted | `[WITNESS]` | T046 | base64 into `Step.Result` | green (T037–T040) + witnessed (T046) |
+| CLM-020 | EC-005 | a reason-less `read_video` call never executes | `[WITNESS]` | T052 | exempt `read_video` from the gate | green (T037–T040) + witnessed (T052) |
+| CLM-021 | EC-006 | a stale `read_video` call without `VIDEO` takes the unknown-tool fold-back | `[WITNESS]` | T053 | append `read_video` unconditionally | green (T037–T040) + witnessed (T053) |
+| CLM-022 | EC-007, Q3 | a rejected video request fails as any provider failure; no `VIDEO` hint | `[BDD-GREEN]` | T037 (the rejecting-endpoint Example, pinned 400 body) | add a hint naming `VIDEO` | green (T037–T040 Test Scope) |
+| CLM-023 | I-2 | no path boundary — a path outside the working directory is read | `[WITNESS]` | T051 | refuse out-of-tree paths | green (T037–T040) + witnessed (T051) |
+| CLM-024 | I-5 | the attached bytes are the file's own bytes | `[BDD-GREEN]` + `[WITNESS]` | T037 (decoded bytes == file bytes) · T051 | attach only the header slice | green (T037–T040) + witnessed (T051) |
+| CLM-025 | techstack *Video filesystem tool* row — the walkers' safety rules | never panic, loop, or allocate from a declared size | `[WITNESS]` | T049 | drop the size-vs-header guard; convert `largesize` to `int` first | green (T037–T040) + witnessed (T049) |
+| CLM-026 | SC-001, SC-002 | both families carry the video; all ten refusal fixtures attach nothing | `[BDD-GREEN]` + `[WITNESS]` | T037 · T048 | as CLM-003/004/005/014 | green (T037–T040) + witnessed (T048) |
+| CLM-027 | SC-005 | each changed behaviour has a reproduced falsifier | `[WITNESS]` | T041–T054 (DoD: red-then-green recorded) | — (the Status column) | witnessed — the T041–T054 records |
+| CLM-028 | SC-006 | the full gate green; audit clean; no model drift; no dependency added | `[WITNESS]` | T055 · T057 | — (the gates are the witnesses) | witnessed — T055 + T057 gate record |
 
-**Unwitnessed and unapproved claim count: 0.** No `accepted-unwitnessed` record is needed.
+**Unwitnessed and unapproved claim count: 0.** No `accepted-unwitnessed` record is needed. *(Statuses filled 2026-12-07 after the PR #213 implementation review, which noted they still read `pending`. CLM-022 became red-first in the same fold: the rejection Example now asserts `the request carried the video file "clip.mp4"`, and a mutant that drops video parts reds it.)*

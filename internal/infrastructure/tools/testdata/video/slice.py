@@ -6,19 +6,23 @@ CAP = 16 * 1024
 
 
 def mp4(data):
-    out, off, boxes = b"", 0, {}
+    """Every top-level box IN ITS ORIGINAL ORDER; an `mdat` box keeps only its
+    8-byte header with the size rewritten to 8 (payload dropped), so a
+    moov-after-mdat file keeps that layout."""
+    out, off = b"", 0
     while off + 8 <= len(data):
         size, kind = struct.unpack(">I4s", data[off:off + 8])
         if size == 1:
             size = struct.unpack(">Q", data[off + 8:off + 16])[0]
         elif size == 0:
             size = len(data) - off
-        boxes.setdefault(kind, data[off:off + size])
+        if kind == b"mdat":
+            out += struct.pack(">I4s", 8, b"mdat")
+        else:
+            out += data[off:off + size]
         off += size
-    for kind in (b"ftyp", b"moov"):
-        if kind not in boxes:
-            raise SystemExit(f"missing {kind!r}")
-        out += boxes[kind]
+    if not out.startswith(data[:4] + b"ftyp") and data[4:8] == b"ftyp":
+        raise SystemExit("ftyp lost")
     return out
 
 
