@@ -304,3 +304,17 @@ func TestResolveMediaCeilingPinsTheFamilyAwareConsumption(t *testing.T) {
 		t.Error("the family-aware resolution must differ across families (Gemini stricter than OpenAI-compatible)")
 	}
 }
+
+// TestStaleReadVideoCallFindsNoToolWithoutVideo is the round-099 witness for spec
+// EC-006: when the selected provider does not declare VIDEO, the PRODUCTION
+// registry has no `read_video` — so a stale history call to it takes the loop's
+// existing unknown-tool fold-back (round 076) instead of executing.
+func TestStaleReadVideoCallFindsNoToolWithoutVideo(t *testing.T) {
+	for _, spec := range []deps.ToolSetSpec{{}, {Vision: true}, {ProviderType: "gemini"}} {
+		for _, tl := range newToolRegistry(spec).Tools() {
+			if tl.Name() == "read_video" {
+				t.Errorf("EC-006: a registry built without VIDEO (%+v) must not offer read_video", spec)
+			}
+		}
+	}
+}

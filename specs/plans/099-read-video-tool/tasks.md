@@ -313,21 +313,28 @@
   - Witness record (2026-12-07): falsifier applied → red; reverted → green.
     - red: `(out-of-tree refused) video_test.go:240: I-2: an absolute path outside the working directory must be read, got "ERROR: the path is outside the working directory."`
     - red: `(header slice attached) video_test.go:243: I-5: the attached bytes must be the file's own bytes (99) as video/mp4, got 16 bytes`
-- [ ] T052 [WITNESS] A `read_video` call without a renderable `reason` is refused before it executes
+- [X] T052 [WITNESS] A `read_video` call without a renderable `reason` is refused before it executes
   - Dependencies: T037 · Read: `spec.md` -> EC-005
   - Test Scope: `internal/agent/agentloop_reason_gate_test.go` (add a `read_video` row)
   - Falsifier: exempt `read_video` from the reason gate → the tool's `ExecuteMedia` is observed to run and the pin reds.
   - Target: `internal/agent/agentloop.go` (gate unchanged — the pin proves `read_video` is not special-cased)
-- [ ] T053 [WITNESS] A stale `read_video` call when the provider no longer declares `VIDEO` takes the existing unknown-tool fold-back
+  - Witness record (2026-12-07): falsifier applied → red; reverted → green.
+    - red: `agentloop_reason_gate_test.go:167: EC-005: a reason-less read_video call must NOT execute; executions=1`
+- [X] T053 [WITNESS] A stale `read_video` call when the provider no longer declares `VIDEO` takes the existing unknown-tool fold-back
   - Dependencies: T037 · Read: `spec.md` -> EC-006
   - Test Scope: `cmd/tellme/deps_test.go` + `internal/agent/agentloop_test.go` (a `ToolSetSpec{Video: false}` registry receiving a `read_video` call)
   - Falsifier: append `read_video` regardless of `spec.Video` → red.
   - Target: `cmd/tellme/deps.go`
-- [ ] T054 [WITNESS] The production assembler's offered order is base set → `read_image` (iff `VISION`) → `read_video` (iff `VIDEO`), for all four combinations
+  - Witness record (2026-12-07): falsifier applied → red; reverted → green.
+    - red: `deps_test.go:316: EC-006: a registry built without VIDEO ({... Vision:false Video:false ...}) must not offer read_video — all three no-VIDEO specs red`
+- [X] T054 [WITNESS] The production assembler's offered order is base set → `read_image` (iff `VISION`) → `read_video` (iff `VIDEO`), for all four combinations
   - Dependencies: T040 · Read: `spec.md` -> SC-003, FR-007 · `research.md` -> Decision 2
   - Test Scope: `cmd/tellme/deps_test.go` (the capability table)
   - Falsifier: swap the two appends → the order rows red; gate `read_video` on `spec.Vision` → the video-only and picture-only rows red.
   - Target: `cmd/tellme/deps.go`
+  - Witness record (2026-12-07): falsifier applied → red; reverted → green.
+    - red: `(appends swapped) deps_test.go:272: both / deepseek: offered tail = [read_video read_image], want [read_image read_video]`
+    - red: `(read_video gated on Vision) deps_test.go:272: vision only / deepseek: offered tail = [read_image read_video], want [read_image]`
 
 ## Phase 5: Records and gates (template extension — see the Binding Contract)
 

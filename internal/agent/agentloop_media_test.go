@@ -225,3 +225,34 @@ func TestRunRound099_VideoBytesNeverPersisted(t *testing.T) {
 		t.Errorf("NFR-004: the step must store the tool's text result only, got %+v", res.Steps)
 	}
 }
+
+// TestRunStaleReadVideoCallTakesTheUnknownToolFoldBack is the round-099 witness for
+// spec EC-006 at the loop: a `read_video` call against a registry WITHOUT the tool
+// (the provider stopped declaring VIDEO) is not executed; the recoverable
+// "no tool named" result is folded back and the run continues.
+func TestRunStaleReadVideoCallTakesTheUnknownToolFoldBack(t *testing.T) {
+	gw := &fakeGateway{responses: []llm.Response{
+		{ToolCalls: []llm.ToolCall{videoCall("c1")}},
+		{Text: "ok"},
+	}}
+	a := &AgentLoop{Gateway: gw, Registry: tools.NewRegistry(round083MediaTool{})}
+	res, err := a.Run(context.Background(), "watch clip.mp4", nil)
+	if err != nil {
+		t.Fatalf("EC-006: a stale read_video call must not fail the run: %v", err)
+	}
+	if len(res.Steps) != 0 {
+		t.Errorf("EC-006: a call to an absent tool is not an executed step; steps=%+v", res.Steps)
+	}
+	found := false
+	for _, m := range gw.calls[1].Messages {
+		if m.Role == "tool" && strings.Contains(m.Content, `no tool named "read_video"`) {
+			found = true
+		}
+		if len(m.Media) > 0 {
+			t.Errorf("EC-006: no media may ride the request; message=%+v", m)
+		}
+	}
+	if !found {
+		t.Errorf("EC-006: the unknown-tool fold-back must name read_video; messages=%+v", gw.calls[1].Messages)
+	}
+}
