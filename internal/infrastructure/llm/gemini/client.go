@@ -426,7 +426,9 @@ func (b *roundBuilder) textTurn(m llm.Message) {
 // blob per media part. The keys are camelCase proto-JSON (`inlineData`/
 // `mimeType`) — consistent with the adapter's other emitted keys — and the data
 // is base64 StdEncoding (the Vertex REST proto-JSON form). The MIME kind is
-// resolved upstream by the shared `read_image` sniff, so no second sniffer exists.
+// resolved upstream by the media tool that produced the part (each owns its own
+// content sniff — `read_image`, and from round 099 `read_video`), so no sniffer
+// lives here.
 func inlineDataParts(text string, media []domaintools.MediaPart) []map[string]any {
 	parts := make([]map[string]any, 0, len(media)+1)
 	if text != "" {

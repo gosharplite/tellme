@@ -121,19 +121,26 @@ func assembleAgentTools(spec deps.ToolSetSpec) []domaintools.Tool {
 	// tools layer (ADR 0039 D2/D3).
 	tools := infratools.NewAgentBaseTools(spec.Sink)
 	if spec.Vision {
-		tools = append(tools, infratools.NewReadImageTool(resolveImageCeiling(spec)))
+		tools = append(tools, infratools.NewReadImageTool(resolveMediaCeiling(spec)))
+	}
+	// Round 099 (ADR 0069 D1/D2): a second, INDEPENDENT capability gate — the
+	// `video` declaration appends `read_video` after `read_image`; neither key
+	// implies the other. Same family-aware ceiling (the shared media table).
+	if spec.Video {
+		tools = append(tools, infratools.NewReadVideoTool(resolveMediaCeiling(spec)))
 	}
 	return tools
 }
 
-// resolveImageCeiling maps a ToolSetSpec's provider label to the family-aware
-// inline image ceiling the `read_image` tool enforces (round 063; ADR 0033 D4).
+// resolveMediaCeiling maps a ToolSetSpec's provider label to the family-aware
+// inline media ceiling the media tools enforce (round 063; ADR 0033 D4; the
+// table renamed for its second consumer in round 099 / ADR 0069 D4).
 // It is a NAMED seam (round 069 / ADR 0039) so the family→ceiling CONSUMPTION is
 // pinnable on its own (PR #141 fold F2): the classifier (`infrallm.Family`) and
-// the ceiling table (`infratools.ImageCeilingForFamily`) are both single-owned,
+// the ceiling table (`infratools.MediaCeilingForFamily`) are both single-owned,
 // and this helper is their one composition point in the agent registry path.
-func resolveImageCeiling(spec deps.ToolSetSpec) int {
-	return infratools.ImageCeilingForFamily(infrallm.Family(spec.ProviderType))
+func resolveMediaCeiling(spec deps.ToolSetSpec) int {
+	return infratools.MediaCeilingForFamily(infrallm.Family(spec.ProviderType))
 }
 
 // newToolRegistry builds the agent registry (the agent loop's set) from ONE

@@ -429,3 +429,48 @@ func TestRequestBody_RoundScopedMedia_OneTurnTwoParts(t *testing.T) {
 		}
 	}
 }
+
+// goldenPrior is the round-099 NFR-002 fixture: a turn that read ONE picture.
+func goldenPrior() []llm.Message {
+	png := domaintools.MediaPart{MIMEType: "image/png", Data: []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}}
+	return []llm.Message{
+		{Role: "user", Content: "look"},
+		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "call_1", Name: "read_image", Arguments: `{"filepath":"a.png","reason":"r"}`}}},
+		{Role: "tool", Content: "Successfully read image", ToolCallID: "call_1"},
+		{Role: "user", Media: []domaintools.MediaPart{png}},
+	}
+}
+
+// TestRequestBody_ImageOnlyIsByteIdenticalToPreRound is the round-099 witness for
+// spec NFR-002 / SC-004 on the Gemini/Vertex family: an image-only conversation
+// serializes byte for byte as the PRE-ROUND tree (dev d24223f) did. (The
+// text-only half is TestRequestBody_MediaFreeIsByteIdentical.)
+func TestRequestBody_ImageOnlyIsByteIdenticalToPreRound(t *testing.T) {
+	body, err := requestBody(requestSpec{Prior: goldenPrior()})
+	if err != nil {
+		t.Fatalf("requestBody: %v", err)
+	}
+	const want = `{"contents":[{"parts":[{"text":"look"}],"role":"user"},{"parts":[{"functionCall":{"args":{"filepath":"a.png","reason":"r"},"id":"call_1","name":"read_image"}}],"role":"model"},{"parts":[{"functionResponse":{"id":"call_1","name":"read_image","response":{"content":"Successfully read image"}}}],"role":"user"},{"parts":[{"inlineData":{"data":"iVBORw0KGgo=","mimeType":"image/png"}}],"role":"user"}]}`
+	if string(body) != want {
+		t.Errorf("NFR-002: the image-only Gemini body drifted from the pre-round golden:\n got %s\nwant %s", body, want)
+	}
+}
+
+// TestRequestBody_VideoPartKeepsItsOwnMIMEType is the round-099 witness for spec
+// FR-009 (ADR 0069 D3): a `video/*` media part rides the SAME `inlineData` blob as
+// an image, carrying its OWN sniffed `mimeType` and its bytes — the adapter is
+// MIME-generic, so no video-specific code exists to regress except this mapping.
+func TestRequestBody_VideoPartKeepsItsOwnMIMEType(t *testing.T) {
+	for _, mime := range []string{"video/mp4", "video/webm"} {
+		data := []byte{0x1A, 0x45, 0xDF, 0xA3, 0x01}
+		prior := []llm.Message{{Role: "user", Media: []domaintools.MediaPart{{MIMEType: mime, Data: data}}}}
+		body, err := requestBody(requestSpec{Prior: prior})
+		if err != nil {
+			t.Fatalf("requestBody: %v", err)
+		}
+		want := `{"inlineData":{"data":"` + base64.StdEncoding.EncodeToString(data) + `","mimeType":"` + mime + `"}}`
+		if !strings.Contains(string(body), want) {
+			t.Errorf("FR-009: the %s part did not serialize as %s:\n%s", mime, want, body)
+		}
+	}
+}

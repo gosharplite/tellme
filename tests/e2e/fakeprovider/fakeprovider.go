@@ -42,6 +42,11 @@ type Reply struct {
 	// request (e.g. request 2 → 400). The round-078 whole-fake ErrorStatus still
 	// takes precedence when set.
 	ErrorStatus int
+	// ErrorBody, when non-empty with ErrorStatus, replaces the default
+	// `{"error":{"message":"scripted error"}}` rejection body (round 099) — used to
+	// PIN a rejection body a Then must reason about (e.g. that it cannot itself
+	// carry a token the Then forbids on stderr).
+	ErrorBody string
 }
 
 // ToolRequest is one tool call in a multi-tool scripted reply (round 019).
@@ -375,7 +380,11 @@ func writeProviderResponse(w http.ResponseWriter, status int, reply Reply, hasSc
 	case hasScript && reply.ErrorStatus != 0:
 		// Round 080: a per-reply non-retryable rejection (e.g. 400 on request 2).
 		w.WriteHeader(reply.ErrorStatus)
-		_, _ = w.Write([]byte(`{"error":{"message":"scripted error"}}`))
+		body := reply.ErrorBody
+		if body == "" {
+			body = `{"error":{"message":"scripted error"}}`
+		}
+		_, _ = w.Write([]byte(body))
 	case noAnswer:
 		_, _ = w.Write([]byte(noAnswerBody(vertex)))
 	case hasScript:

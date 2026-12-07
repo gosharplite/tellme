@@ -35,11 +35,21 @@ type ToolSetSpec struct {
 	// Vision is the selected provider's declared capability gate (config
 	// Provider.Vision): when true, the `read_image` tool is offered (ADR 0032).
 	Vision bool
+	// Video is the selected provider's declared video capability gate (config
+	// Provider.Video): when true, the `read_video` tool is offered (ADR 0069 D1).
+	// Independent of Vision.
+	Video bool
 	// ProviderType is the provider's TYPE label; the composition root resolves it
-	// to the family-aware inline image ceiling the `read_image` tool enforces
-	// (ADR 0033 D4).
+	// to the family-aware inline media ceiling the media tools enforce
+	// (ADR 0033 D4; renamed round 099 / ADR 0069 D4).
 	ProviderType string
 }
+
+// CapabilityMaximal is the ToolSetSpec with every capability gate on (VISION and
+// VIDEO; round 099 / ADR 0069 D10). The gates only APPEND tools, so its registry
+// is the union of every offered set — the `--tool-usage` recordable union and the
+// schema gates iterate it. One named owner, so a future capability is added once.
+func CapabilityMaximal() ToolSetSpec { return ToolSetSpec{Vision: true, Video: true} }
 
 // Discovery is the result of one MCP discovery pass (round 051 / ADR 0020; F-7):
 // the discovered tools, the warn+skip messages, and a closer for the opened

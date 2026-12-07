@@ -122,14 +122,14 @@ func parseReportLine(stdout, tool string) (reportToolCounts, bool) {
 }
 
 // registeredToolNames enumerates the LIVE agent-tool BASE set — the tools a
-// non-vision provider is offered — so the all-zero Then cannot pass vacuously
-// when a tool is added or removed (round-026 review F8). It derives the set from
-// the SINGLE canonical owner of the base composition,
-// `infratools.NewAgentBaseTools` (round 092; ADR 0062) — the same owner the
-// production assembler `cmd/tellme.assembleAgentTools` uses — so this harness and
-// the production registry can no longer be edited out of step (the round-090
-// R-090-1 mirror hazard). The capability-gated `read_image` is NOT here; see
-// recordableToolNames.
+// provider with neither the vision nor the video capability is offered — so the
+// all-zero Then cannot pass vacuously when a tool is added or removed (round-026
+// review F8). It derives the set from the SINGLE canonical owner of the base
+// composition, `infratools.NewAgentBaseTools` (round 092; ADR 0062) — the same
+// owner the production assembler `cmd/tellme.assembleAgentTools` uses — so this
+// harness and the production registry can no longer be edited out of step (the
+// round-090 R-090-1 mirror hazard). The capability-gated `read_image` and
+// `read_video` are NOT here; see recordableToolNames.
 func registeredToolNames() []string {
 	return flattenToolNames(infratools.NewAgentBaseTools(nil))
 }
@@ -138,10 +138,16 @@ func registeredToolNames() []string {
 // log — the UNION of the base set and the capability-gated set (round 062;
 // PR #129 fold F-062-1). The offline `--tool-usage` report lists this union, so
 // the all-zero guard reads the same authority. The base half is the canonical
-// owner (round 092; ADR 0062); the capability-gated `read_image` is appended here
-// exactly as the composition root appends it under the `vision` gate.
+// owner (round 092; ADR 0062); the capability-gated `read_image` and
+// `read_video` (round 099; ADR 0069 D10) are appended here exactly as the
+// composition root appends them under the `vision` and `video` gates — the
+// capability-maximal registry, `read_image` first, then `read_video`. This
+// capability-gated tail is a hand-kept duplicate of the root's gates (ADR 0069
+// RF-069-4): a new capability-gated tool must be appended here too.
 func recordableToolNames() []string {
-	return flattenToolNames(append(infratools.NewAgentBaseTools(nil), infratools.NewReadImageTool(0)))
+	return flattenToolNames(append(infratools.NewAgentBaseTools(nil),
+		infratools.NewReadImageTool(0),
+		infratools.NewReadVideoTool(0)))
 }
 
 // flattenToolNames flattens the given tool groups into their wire names, in order.

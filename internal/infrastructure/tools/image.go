@@ -5,8 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"os"
 
 	domaintools "github.com/gosharplite/tellme/internal/domain/tools"
 )
@@ -14,27 +12,29 @@ import (
 // readImageToolName is the wire-valid canonical identifier (round 062; ADR 0032).
 const readImageToolName = "read_image"
 
-// Image inline ceilings (round 063; ADR 0033 D4) — the SINGLE owner of the
-// family-aware inline image byte ceiling. The OpenAI-compatible family keeps
+// Media inline ceilings (round 063; ADR 0033 D4) — the SINGLE owner of the
+// family-aware inline media byte ceiling, shared by the media tools (renamed
+// from the image ceilings in round 099 / ADR 0069 D4 — values unchanged). The OpenAI-compatible family keeps
 // round-062's 32 MiB (the wire's inline limit); the Gemini/Vertex family uses
 // 14 MiB, a CONSERVATIVE derivation from Vertex's documented ≈20 MB inline
 // *request* bound: the tool measures RAW file bytes and base64 expands ≈4/3, so
 // 14 MiB → ≈18.7 MiB ≈19.6 MB on the wire — under the bound, so a file the tool
-// accepts cannot be rejected purely for size. (The exact documented figure/unit
-// is a §Forward item to confirm live; one owner ⇒ cheap to move.)
+// accepts cannot be rejected purely for size. (Round 099 checked it live: the
+// 14 MiB PART fits every documented inline bound; the whole REQUEST is not
+// bounded by it — ADR 0069 RF-069-6. One owner ⇒ cheap to move.)
 const (
-	openAIImageCeiling = 32 << 20 // 32 MiB — the OpenAI-compatible inline limit (round 062)
-	geminiImageCeiling = 14 << 20 // 14 MiB — a conservative Gemini/Vertex inline ceiling (ADR 0033 D4)
+	openAIMediaCeiling = 32 << 20 // 32 MiB — the OpenAI-compatible inline limit (round 062)
+	geminiMediaCeiling = 14 << 20 // 14 MiB — a conservative Gemini/Vertex inline ceiling (ADR 0033 D4)
 )
 
-// ImageCeilingForFamily returns the inline image byte ceiling for a provider
+// MediaCeilingForFamily returns the inline media byte ceiling for a provider
 // family label ("openai" or "gemini"); any other value (including "") defaults to
 // the OpenAI-compatible ceiling.
-func ImageCeilingForFamily(family string) int {
+func MediaCeilingForFamily(family string) int {
 	if family == "gemini" {
-		return geminiImageCeiling
+		return geminiMediaCeiling
 	}
-	return openAIImageCeiling
+	return openAIMediaCeiling
 }
 
 // The loud refusals (recoverable tool results fed back to the model). The
@@ -56,7 +56,7 @@ type readImage struct{ maxBytes int }
 // make every image refuse as "exceeds the 0 MiB limit" (PR #130 review nit).
 func NewReadImageTool(maxBytes int) domaintools.Tool {
 	if maxBytes <= 0 {
-		maxBytes = openAIImageCeiling
+		maxBytes = openAIMediaCeiling
 	}
 	return readImage{maxBytes: maxBytes}
 }
@@ -111,28 +111,13 @@ func (t readImage) ExecuteMedia(ctx context.Context, arguments string, _ domaint
 	if args.FilePath == "" {
 		return "", nil, fmt.Errorf("read_image: filepath argument is required")
 	}
-	f, err := os.Open(args.FilePath)
-	if err != nil {
-		return "", nil, fmt.Errorf("read_image: failed to read file: %w", err)
-	}
-	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err != nil {
-		return "", nil, fmt.Errorf("read_image: failed to read file: %w", err)
-	}
-	if info.IsDir() {
+	data, outcome, err := readMediaFile(args.FilePath, t.maxBytes)
+	switch {
+	case err != nil:
+		return "", nil, wrapReadErr(readImageToolName, err)
+	case outcome == mediaReadIsDir:
 		return "ERROR: the path is a directory; read_image expects an image file.", nil, nil
-	}
-	if info.Size() > int64(t.maxBytes) {
-		return t.tooLargeResult(), nil, nil
-	}
-	// Read the whole file (bounded one byte past the ceiling so a racing growth
-	// cannot exceed it silently).
-	data, err := io.ReadAll(io.LimitReader(f, int64(t.maxBytes)+1))
-	if err != nil {
-		return "", nil, fmt.Errorf("read_image: failed to read file: %w", err)
-	}
-	if len(data) > t.maxBytes {
+	case outcome == mediaReadTooLarge:
 		return t.tooLargeResult(), nil, nil
 	}
 	mime, ok := imageMIME(data)

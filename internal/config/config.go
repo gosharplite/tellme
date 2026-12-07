@@ -104,6 +104,12 @@ type Provider struct {
 	// so the `read_image` agent tool is NOT offered to the model. Capability is
 	// DECLARED, never inferred from the model name or the family.
 	Vision bool `yaml:"VISION"`
+	// Video declares that this provider accepts video input (round 099; ADR
+	// 0069 D1). Default false — an absent key means the provider cannot take
+	// videos, so the `read_video` agent tool is NOT offered to the model.
+	// Capability is DECLARED, never inferred, and independent of Vision: neither
+	// key implies the other.
+	Video bool `yaml:"VIDEO"`
 }
 
 // Validate validates that mandatory fields (TYPE, MODEL, URL) are non-empty and
