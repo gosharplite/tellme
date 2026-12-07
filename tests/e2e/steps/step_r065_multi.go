@@ -36,9 +36,23 @@ func round065ImageArgs(path string) string {
 	return string(b)
 }
 
+// geminiCaps names the capability keys a Gemini scenario declares (round 099):
+// a struct, so a second capability is a field, not another positional bool.
+type geminiCaps struct {
+	Vision bool
+	Video  bool
+}
+
 // arrangeGemini scripts the given replies on a Vertex-shaped fake, writes the
-// gemini config + service-account key, and optionally declares VISION.
+// gemini config + service-account key, and optionally declares VISION. It is
+// arrangeGeminiSpec with only the VISION capability (its behaviour is unchanged).
 func arrangeGemini(sc *scenarioContext, provider, answer string, vision bool, replies ...fakeprovider.Reply) error {
+	return arrangeGeminiSpec(sc, provider, answer, geminiCaps{Vision: vision}, replies...)
+}
+
+// arrangeGeminiSpec is arrangeGemini with the full capability set (round 099):
+// VISION is written as before; VIDEO is declared only when caps.Video is true.
+func arrangeGeminiSpec(sc *scenarioContext, provider, answer string, caps geminiCaps, replies ...fakeprovider.Reply) error {
 	f := sc.newFake()
 	f.VertexMode()
 	f.Script(append(replies, fakeprovider.Reply{Answer: unescapeText(answer)})...)
@@ -52,7 +66,10 @@ func arrangeGemini(sc *scenarioContext, provider, answer string, vision bool, re
 	if err := sc.writeGeminiConfig(provider, "gemini-3.8-flash", f.URL(), keyPath, 40960); err != nil {
 		return err
 	}
-	return sc.setSelectedProviderVision(vision)
+	if err := sc.setSelectedProviderVision(caps.Vision); err != nil {
+		return err
+	}
+	return sc.setSelectedProviderVideo(caps.Video)
 }
 
 // givenGeminiReadsTwo arranges a Vertex provider whose ONE model response carries

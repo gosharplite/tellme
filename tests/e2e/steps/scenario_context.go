@@ -805,12 +805,35 @@ func (sc *scenarioContext) writeGeminiConfig(provider, model, fakeBase, keyPath 
 // setSelectedProviderVision sets (or clears) the effective config's selected
 // provider entry VISION key (round 062; PR #129 fold F-062-5c) — a targeted
 // mutator over the shared default-config writer so the VISION line cannot drift
-// from the shared config shape.
+// from the shared config shape. (Round 099: the read-modify-write is shared with
+// setSelectedProviderVideo through mutateSelectedProvider; behaviour unchanged —
+// VISION is still written explicitly, false included.)
 func (sc *scenarioContext) setSelectedProviderVision(vision bool) error {
+	return sc.mutateSelectedProvider("VISION", func(entry map[string]any) { entry["VISION"] = vision })
+}
+
+// setSelectedProviderVideo declares the selected provider entry's VIDEO key
+// (round 099; ADR 0069 D1). true writes `VIDEO: true`; false REMOVES the key, so
+// the entry carries no VIDEO key at all (the default → false), as the
+// `chat/dsl.md` round-099 Given rows state.
+func (sc *scenarioContext) setSelectedProviderVideo(video bool) error {
+	return sc.mutateSelectedProvider("VIDEO", func(entry map[string]any) {
+		if video {
+			entry["VIDEO"] = true
+			return
+		}
+		delete(entry, "VIDEO")
+	})
+}
+
+// mutateSelectedProvider loads the effective default config, applies mutate to
+// the selected provider's registry entry, and writes the config back. key only
+// names the setting in errors.
+func (sc *scenarioContext) mutateSelectedProvider(key string, mutate func(entry map[string]any)) error {
 	p := sc.homePath("configs/butler.yaml")
 	data, err := os.ReadFile(p)
 	if err != nil {
-		return fmt.Errorf("the default configuration must exist before setting VISION: %w", err)
+		return fmt.Errorf("the default configuration must exist before setting %s: %w", key, err)
 	}
 	var cfg map[string]any
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
@@ -825,7 +848,7 @@ func (sc *scenarioContext) setSelectedProviderVision(vision bool) error {
 	if entry == nil {
 		return fmt.Errorf("the selected provider %q is not in the registry", sel)
 	}
-	entry["VISION"] = vision
+	mutate(entry)
 	out, err := yaml.Marshal(cfg)
 	if err != nil {
 		return err

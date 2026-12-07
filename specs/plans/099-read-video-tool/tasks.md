@@ -20,13 +20,13 @@
 
 **Goal**: the technical environment this round newly depends on — a patched Go toolchain for the `vulncheck` gate, and ffmpeg-generated **real** encoder headers for the sniff's unit pins (research Decision 11). No DSL semantics, no product behaviour.
 
-- [ ] T001 Confirm the Go toolchain floor (≥ 1.26.11)
+- [X] T001 Confirm the Go toolchain floor (≥ 1.26.11)
   - Read:
     - `specs/truth/techstack.md` -> *Dependency vulnerability scan* row (the ≥ 1.26.11 floor; ADR 0069 RF-069-5)
   - The user-scoped SDK was bumped 2026-12-07 (`~/sdk/go1.26.11`; `~/.local/bin/go` and `~/.local/bin/gofmt` wrappers). Verify `go version` reports ≥ 1.26.11 and `gofmt` resolves to the same SDK; `go.mod`'s `go` directive stays `1.26`.
   - Smoke-test: `make vulncheck` → "No vulnerabilities found." Stop and report if it reds (a newer advisory is a new RF-066-1 event, not this task's to fix silently).
 
-- [ ] T002 Generate the real-header video fixtures
+- [X] T002 Generate the real-header video fixtures
   - Read:
     - `research.md` -> Decisions 4, 5, 11
     - `specs/truth/techstack.md` -> *Video filesystem tool (`read_video`)* row (the fixture sentence)
@@ -37,7 +37,7 @@
 
 **Goal**: the compile-level seams, the renamed ceiling owner, a `read_video` touchpoint skeleton, and the E2E harness helpers Phase 3 builds on — with **no** observable behaviour change.
 
-- [ ] T003 Add the capability fields: `config.Provider.Video` (`yaml:"VIDEO"`) and `deps.ToolSetSpec.Video`
+- [X] T003 Add the capability fields: `config.Provider.Video` (`yaml:"VIDEO"`) and `deps.ToolSetSpec.Video`
   - Read:
     - `research.md` -> Decision 2
     - `specs/truth/techstack.md` -> *Provider entry schema* row (the round-099 `VIDEO` sentence)
@@ -45,7 +45,7 @@
   - Only do: add `Video bool \`yaml:"VIDEO"\`` beside `Vision` with the "declared, never inferred; independent of `VISION`" doc comment; add `Video bool` to `ToolSetSpec` with a doc comment naming `read_video` (ADR 0069 D1). Default false — every existing config parses unchanged.
   - Do not: read the field anywhere (no assembler gate, no prompt-path wiring, no union change); add a positional parameter anywhere (ADR 0039 / ADR 0068 arm (a)).
 
-- [ ] T004 Rename the ceiling table to its media owner (behaviour-neutral)
+- [X] T004 Rename the ceiling table to its media owner (behaviour-neutral)
   - Read:
     - `research.md` -> Decision 3
     - `specs/truth/techstack.md` -> *Image filesystem tool (`read_image`)* row (the `MediaCeilingForFamily` sentence)
@@ -53,7 +53,7 @@
   - Only do: `ImageCeilingForFamily` → `MediaCeilingForFamily`, `openAIImageCeiling`/`geminiImageCeiling` → `openAIMediaCeiling`/`geminiMediaCeiling` (values unchanged: 32 MiB / 14 MiB), `resolveImageCeiling` → `resolveMediaCeiling`; rename the pins `TestImageCeilingForFamily` → `TestMediaCeilingForFamily`, `TestCompositionResolvesTheFamilyAwareImageCeiling` → `…MediaCeiling`, `TestResolveImageCeilingPinsTheFamilyAwareConsumption` → `TestResolveMediaCeiling…`; update every doc comment that names the old identifiers or calls the table an image table (`internal/app/deps/deps.go` `ProviderType`, `cmd/tellme/deps.go`, the `gemini/client.go` comment above `inlineDataParts` naming "the shared `read_image` sniff"). `go test ./...` green before and after with identical counts.
   - Do not: change a value, a refusal text, or any `read_image` behaviour; touch the `MediaTool` comment's "sole producer" sentence in `internal/domain/tools/tools.go` (it becomes false only when `read_video` exists — Phase 4A updates it).
 
-- [ ] T005 Add the `read_video` touchpoint skeleton
+- [X] T005 Add the `read_video` touchpoint skeleton
   - Dependencies: T004
   - Read:
     - `research.md` -> Decisions 1, 4 (the cursor-struct shape note)
@@ -61,14 +61,14 @@
   - Only do: create `internal/infrastructure/tools/video.go` with `NewReadVideoTool(maxBytes int) domaintools.Tool` (non-positive `maxBytes` falls back to `openAIMediaCeiling`), `Name()` = `read_video`, `Contract()` = `ToolContract{DefaultTimeout: readerDefaultTimeout}`, a schema built through `resourceSchema` requiring `filepath` and `reason`, and an `ExecuteMedia` that returns the recoverable result `ERROR: read_video is not implemented yet.` with no media. Imports: `domain/tools` + stdlib only (no new import edge).
   - Do not: sniff, check the ceiling, read the file, attach media, or register the tool in any assembler (the offered set must not change in this phase).
 
-- [ ] T006 [P] Add the E2E config writers for `VIDEO`
+- [X] T006 [P] Add the E2E config writers for `VIDEO`
   - Read:
     - `specs/truth/features/cli/chat/dsl.md` -> `## Given (round 099)` (the `config` defaults of the provider rows)
     - `tests/e2e/steps/scenario_context.go` (`setSelectedProviderVision`) · `tests/e2e/steps/step_r065_multi.go` (`arrangeGemini(sc, provider, answer string, vision bool, replies ...)`)
   - Only do: add `setSelectedProviderVideo(bool)` beside the `VISION` mutator (same shared default-config writer, one key line); give the Gemini writer a way to declare `VIDEO` without widening `arrangeGemini`'s positional list (an options struct or a sibling `arrangeGeminiSpec` — a second adjacent `bool` would red `verify-params` arm (a)); keep every existing caller's behaviour identical.
   - Do not: register any step; change any existing step's behaviour.
 
-- [ ] T007 [P] Add the E2E video fixture builders and recorded-media decoders
+- [X] T007 [P] Add the E2E video fixture builders and recorded-media decoders
   - Read:
     - `research.md` -> Decisions 4, 5, 11
     - `specs/truth/features/cli/chat/dsl.md` -> `## Given (round 099)` (the `Content` defaults) and `## Then (round 099)` (the `Channel` / `Authoritative State` cells, incl. the follow-up-request and `tool_call_id` / function-name binding)
@@ -315,7 +315,7 @@
 - [ ] T057 Run the full gate and the advisory checks
   - Dependencies: T001, T038, T040, T041–T056
   - Read: `specs/truth/techstack.md` -> *Dependency vulnerability scan* row
-  - Run: `make check-full` (= `make verify` [twelve members incl. `verify-no-network`, `verify-architecture` header-only, `verify-params` 0 sites, `verify-adr-index`, `modelith-check`, `vulncheck` on Go ≥ 1.26.11] + the full E2E contract + `make test-race`), the topology audit (0 errors / 0 warnings), and the advisory `make modelith-drift` and `make dead-code` (no new findings). Confirm `go.mod` / `go.sum` unchanged.
+  - Run: `make check-full` (= `make verify` [twelve members incl. `verify-no-network`, `verify-architecture` header-only, `verify-params` 0 sites, `verify-adr-index`, `modelith-check`, `vulncheck` on Go ≥ 1.26.11] + the full E2E contract + `make test-race`), the topology audit (0 errors / 0 warnings), and the advisory `make modelith-drift` and `make dead-code` (no new findings). Confirm `go.mod` / `go.sum` unchanged. **Before the PR leaves draft** (follow-up review `7470307015`): confirm T002's slices + `gen.sh` are committed under `internal/infrastructure/tools/testdata/video/` (ADR 0069 and the techstack row state them in the present tense) and T055's domain-model change is in this PR.
 
 ## Pre-Delivery Inventory & Coverage Cross-Reference
 

@@ -226,14 +226,14 @@ func TestAgentToolDeclarationsSurviveTheGeminiProjection(t *testing.T) {
 	}
 }
 
-// TestCompositionResolvesTheFamilyAwareImageCeiling pins round-063 (ADR 0033 D4)
+// TestCompositionResolvesTheFamilyAwareMediaCeiling pins round-063 (ADR 0033 D4)
 // at the composition root: the provider family (single-owned by infrallm.Family)
 // resolves to a STRICTER Gemini ceiling than the OpenAI-compatible one, and the
 // vision variant of the registry offers `read_image` while the base variant does
 // not (the capability gate is unchanged — Q1 → A).
-func TestCompositionResolvesTheFamilyAwareImageCeiling(t *testing.T) {
-	geminiCeiling := infratools.ImageCeilingForFamily(infrallm.Family("gemini"))
-	openAICeiling := infratools.ImageCeilingForFamily(infrallm.Family("deepseek"))
+func TestCompositionResolvesTheFamilyAwareMediaCeiling(t *testing.T) {
+	geminiCeiling := infratools.MediaCeilingForFamily(infrallm.Family("gemini"))
+	openAICeiling := infratools.MediaCeilingForFamily(infrallm.Family("deepseek"))
 	if geminiCeiling >= openAICeiling {
 		t.Fatalf("the Gemini image ceiling (%d) must be stricter than the OpenAI-compatible one (%d)", geminiCeiling, openAICeiling)
 	}
@@ -253,16 +253,16 @@ func TestCompositionResolvesTheFamilyAwareImageCeiling(t *testing.T) {
 	}
 }
 
-// TestResolveImageCeilingPinsTheFamilyAwareConsumption pins the CEILING
+// TestResolveMediaCeilingPinsTheFamilyAwareConsumption pins the CEILING
 // CONSUMPTION seam (round 069 / ADR 0039; PR #141 fold F2, closing RF-069-5):
-// `resolveImageCeiling` is the one place the agent registry path turns a
+// `resolveMediaCeiling` is the one place the agent registry path turns a
 // provider label into the family-aware inline value the `read_image` tool
 // enforces, so a regression that dropped or collapsed the family resolution
 // (e.g. always the OpenAI-compatible ceiling) reds HERE even though the
 // `reading-a-local-image` E2E cannot distinguish the two families (its oversize
 // fixture exceeds BOTH ceilings). The owner tables stay pinned by
-// TestCompositionResolvesTheFamilyAwareImageCeiling; this pins their wiring.
-func TestResolveImageCeilingPinsTheFamilyAwareConsumption(t *testing.T) {
+// TestCompositionResolvesTheFamilyAwareMediaCeiling; this pins their wiring.
+func TestResolveMediaCeilingPinsTheFamilyAwareConsumption(t *testing.T) {
 	cases := []struct {
 		providerType string
 		want         int
@@ -273,12 +273,12 @@ func TestResolveImageCeilingPinsTheFamilyAwareConsumption(t *testing.T) {
 		{"", 32 << 20},         // an unclassified label defaults to the OpenAI-compatible ceiling
 	}
 	for _, c := range cases {
-		got := resolveImageCeiling(deps.ToolSetSpec{Vision: true, ProviderType: c.providerType})
+		got := resolveMediaCeiling(deps.ToolSetSpec{Vision: true, ProviderType: c.providerType})
 		if got != c.want {
-			t.Errorf("resolveImageCeiling(%q) = %d, want %d", c.providerType, got, c.want)
+			t.Errorf("resolveMediaCeiling(%q) = %d, want %d", c.providerType, got, c.want)
 		}
 	}
-	if resolveImageCeiling(deps.ToolSetSpec{ProviderType: "gemini"}) == resolveImageCeiling(deps.ToolSetSpec{ProviderType: "deepseek"}) {
+	if resolveMediaCeiling(deps.ToolSetSpec{ProviderType: "gemini"}) == resolveMediaCeiling(deps.ToolSetSpec{ProviderType: "deepseek"}) {
 		t.Error("the family-aware resolution must differ across families (Gemini stricter than OpenAI-compatible)")
 	}
 }
