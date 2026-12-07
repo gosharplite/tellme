@@ -13,6 +13,9 @@ import (
 type recordedMedia struct {
 	mime string
 	data []byte
+	// part is the wire part type that carried it: `image_url` / `video_url`
+	// (OpenAI-compatible) or `inlineData` (Vertex).
+	part string
 }
 
 // recordedMediaParts returns every media part in a recorded body, IN ORDER, on
@@ -48,7 +51,7 @@ func recordedMediaParts(body string) []recordedMedia {
 					uri = p.VideoURL.URL
 				}
 				if img, ok := decodeDataURI(uri); ok {
-					out = append(out, recordedMedia(img))
+					out = append(out, recordedMedia{mime: img.mime, data: img.data, part: p.Type})
 				}
 			}
 		}
@@ -73,7 +76,7 @@ func recordedMediaParts(body string) []recordedMedia {
 				if err != nil {
 					continue
 				}
-				out = append(out, recordedMedia{mime: p.InlineData.MIMEType, data: data})
+				out = append(out, recordedMedia{mime: p.InlineData.MIMEType, data: data, part: "inlineData"})
 			}
 		}
 	}
@@ -86,7 +89,10 @@ func recordedMediaParts(body string) []recordedMedia {
 func recordedVideos(body string) []recordedMedia {
 	var out []recordedMedia
 	for _, m := range recordedMediaParts(body) {
-		if strings.HasPrefix(m.mime, "video/") {
+		switch {
+		case m.part == "video_url":
+			out = append(out, m)
+		case m.part == "inlineData" && strings.HasPrefix(m.mime, "video/"):
 			out = append(out, m)
 		}
 	}

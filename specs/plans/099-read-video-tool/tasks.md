@@ -106,63 +106,63 @@
 **Parallel Hint**:
 - T008–T031 and T035 each get one independent subagent; the T032 → T033 → T034 chain is one more (sequential inside, same file). T036 starts its review subagent only after all return.
 
-- [ ] T008 [P] [BDD-RED] `the workspace holds a video file "{name}" in the {format} format`
+- [X] T008 [P] [BDD-RED] `the workspace holds a video file "{name}" in the {format} format`
   - Dependencies: T007 · Read: `tests/e2e/steps/step_r099_t008_given_video_file.go` (new) · `tests/e2e/steps/video_fixtures.go`
-- [ ] T009 [P] [BDD-RED] `the workspace holds a video file "{name}" larger than every video size limit`
+- [X] T009 [P] [BDD-RED] `the workspace holds a video file "{name}" larger than every video size limit`
   - Dependencies: T007 · Read: `tests/e2e/steps/step_r099_t009_given_video_over_every_limit.go` (new)
-- [ ] T010 [P] [BDD-RED] `the workspace holds a video file "{name}" larger than the Gemini video size limit but within the other limit`
+- [X] T010 [P] [BDD-RED] `the workspace holds a video file "{name}" larger than the Gemini video size limit but within the other limit`
   - Dependencies: T007 · Read: `tests/e2e/steps/step_r099_t010_given_video_over_gemini_limit.go` (new)
-- [ ] T011 [P] [BDD-RED] `the workspace holds a file "{name}" whose content is "{content}"`
+- [X] T011 [P] [BDD-RED] `the workspace holds a file "{name}" whose content is "{content}"`
   - Dependencies: T007 · Read: `tests/e2e/steps/step_r099_t011_given_unsupported_content.go` (new) — the regex requires the quotes, so it cannot match the round-062 `… whose content is not a supported picture`; all seven `{content}` values
-- [ ] T012 [P] [BDD-RED] `a configured provider "{provider}" that can take videos and whose endpoint asks tellme to read the video "{path}" and then answers with "{answer}"`
+- [X] T012 [P] [BDD-RED] `a configured provider "{provider}" that can take videos and whose endpoint asks tellme to read the video "{path}" and then answers with "{answer}"`
   - Dependencies: T006 · Read: `tests/e2e/steps/step_r099_t012_given_video_provider_reads.go` (new) — `Reply{ToolName: "read_video", Arguments: {filepath, reason}}` then the answer; `VIDEO: true`, no `VISION`
-- [ ] T013 [P] [BDD-RED] `a configured provider "{provider}" that can take videos whose endpoint reports the offered tools and then answers with "{answer}"`
+- [X] T013 [P] [BDD-RED] `a configured provider "{provider}" that can take videos whose endpoint reports the offered tools and then answers with "{answer}"`
   - Dependencies: T006 · Read: `tests/e2e/steps/step_r099_t013_given_video_provider_reports.go` (new)
-- [ ] T014 [P] [BDD-RED] `a configured provider "{provider}" that can take images and videos whose endpoint reports the offered tools and then answers with "{answer}"`
+- [X] T014 [P] [BDD-RED] `a configured provider "{provider}" that can take images and videos whose endpoint reports the offered tools and then answers with "{answer}"`
   - Dependencies: T006 · Read: `tests/e2e/steps/step_r099_t014_given_both_provider_reports.go` (new)
-- [ ] T015 [P] [BDD-RED] `a configured provider "{provider}" that can take neither images nor videos whose endpoint reports the offered tools and then answers with "{answer}"`
+- [X] T015 [P] [BDD-RED] `a configured provider "{provider}" that can take neither images nor videos whose endpoint reports the offered tools and then answers with "{answer}"`
   - Dependencies: T006 · Read: `tests/e2e/steps/step_r099_t015_given_neither_provider_reports.go` (new)
-- [ ] T016 [P] [BDD-RED] `a configured provider "{provider}" that can take images and videos and whose endpoint asks tellme, in one step, to read the image "{image}" and then the video "{video}" and then answers with "{answer}"`
+- [X] T016 [P] [BDD-RED] `a configured provider "{provider}" that can take images and videos and whose endpoint asks tellme, in one step, to read the image "{image}" and then the video "{video}" and then answers with "{answer}"`
   - Dependencies: T006 · Read: `tests/e2e/steps/step_r099_t016_given_picture_then_video_step.go` (new) — one `Reply{Tools: [read_image, read_video]}` in that order
-- [ ] T017 [P] [BDD-RED] `a configured provider "{provider}" that can take videos and whose endpoint asks tellme to read the video "{path}" and then rejects the request that carries it`
+- [X] T017 [P] [BDD-RED] `a configured provider "{provider}" that can take videos and whose endpoint asks tellme to read the video "{path}" and then rejects the request that carries it`
   - Dependencies: T006 · Read: `tests/e2e/steps/step_r099_t017_given_video_provider_rejects.go` (new) — second reply `Reply{ErrorStatus: 400}` with the **pinned** body from the row
-- [ ] T018 [P] [BDD-RED] `a configured Gemini provider "{provider}" that can take videos and whose endpoint asks tellme to read the video "{path}" and then answers with "{answer}"`
+- [X] T018 [P] [BDD-RED] `a configured Gemini provider "{provider}" that can take videos and whose endpoint asks tellme to read the video "{path}" and then answers with "{answer}"`
   - Dependencies: T006 · Read: `tests/e2e/steps/step_r099_t018_given_gemini_video_reads.go` (new) · `tests/e2e/steps/step_r063_image.go`
-- [ ] T019 [P] [BDD-RED] `a configured Gemini provider "{provider}" that can take videos whose endpoint answers with "{answer}"`
+- [X] T019 [P] [BDD-RED] `a configured Gemini provider "{provider}" that can take videos whose endpoint answers with "{answer}"`
   - Dependencies: T006 · Read: `tests/e2e/steps/step_r099_t019_given_gemini_video_answers.go` (new)
-- [ ] T020 [P] [BDD-RED] `a configured Gemini provider "{provider}" that cannot take videos whose endpoint answers with "{answer}"`
+- [X] T020 [P] [BDD-RED] `a configured Gemini provider "{provider}" that cannot take videos whose endpoint answers with "{answer}"`
   - Dependencies: T006 · Read: `tests/e2e/steps/step_r099_t020_given_gemini_no_video_answers.go` (new)
-- [ ] T021 [P] [BDD-RED] `a configured Gemini provider "{provider}" that can take images and videos and whose endpoint asks tellme, in one step, to read the image "{image}" and then the video "{video}" and then answers with "{answer}"`
+- [X] T021 [P] [BDD-RED] `a configured Gemini provider "{provider}" that can take images and videos and whose endpoint asks tellme, in one step, to read the image "{image}" and then the video "{video}" and then answers with "{answer}"`
   - Dependencies: T006 · Read: `tests/e2e/steps/step_r099_t021_given_gemini_picture_then_video.go` (new) · `tests/e2e/steps/step_r065_multi.go` (the Vertex multi-call reply)
-- [ ] T022 [P] [BDD-RED] `the request carried the video file "{name}"`
+- [X] T022 [P] [BDD-RED] `the request carried the video file "{name}"`
   - Dependencies: T007 · Read: `tests/e2e/steps/step_r099_t022_then_carried_video.go` (new) · `tests/e2e/steps/video_recorded.go`
-- [ ] T023 [P] [BDD-RED] `the video was attached as a "{mime}" video`
+- [X] T023 [P] [BDD-RED] `the video was attached as a "{mime}" video`
   - Dependencies: T007 · Read: `tests/e2e/steps/step_r099_t023_then_video_mime.go` (new)
-- [ ] T024 [P] [BDD-RED] `the request carried no video`
+- [X] T024 [P] [BDD-RED] `the request carried no video`
   - Dependencies: T007 · Read: `tests/e2e/steps/step_r099_t024_then_no_video.go` (new) — scan **every** recorded request body
-- [ ] T025 [P] [BDD-RED] `the request offered the read-video tool`
+- [X] T025 [P] [BDD-RED] `the request offered the read-video tool`
   - Read: `tests/e2e/steps/step_r099_t025_then_offered_read_video.go` (new) · `tests/e2e/steps/step_r062_image.go` (`thenOfferedReadImage` — the either-wire tool-array read and `required ⊆ properties`)
-- [ ] T026 [P] [BDD-RED] `the request offered no read-video tool`
+- [X] T026 [P] [BDD-RED] `the request offered no read-video tool`
   - Read: `tests/e2e/steps/step_r099_t026_then_offered_no_read_video.go` (new)
-- [ ] T027 [P] [BDD-RED] `the tool result reported the video is too large for the {limit} MiB limit`
+- [X] T027 [P] [BDD-RED] `the tool result reported the video is too large for the {limit} MiB limit`
   - Dependencies: T007 · Read: `tests/e2e/steps/step_r099_t027_then_video_too_large.go` (new) — the `ERROR:` prefix, "too large", and `{limit}` MiB, read from the bound follow-up result
-- [ ] T028 [P] [BDD-RED] `the tool result reported the content is not a supported video`
+- [X] T028 [P] [BDD-RED] `the tool result reported the content is not a supported video`
   - Dependencies: T007 · Read: `tests/e2e/steps/step_r099_t028_then_not_a_video.go` (new)
-- [ ] T029 [P] [BDD-RED] `the refusal named what it found as "{found}"`
+- [X] T029 [P] [BDD-RED] `the refusal named what it found as "{found}"`
   - Dependencies: T007 · Read: `tests/e2e/steps/step_r099_t029_then_found_kind.go` (new) — the exact `found <kind>` tail (ADR 0069 D6)
-- [ ] T030 [P] [BDD-RED] `the step showed the picture "{image}" and then the video "{video}" together after the results`
+- [X] T030 [P] [BDD-RED] `the step showed the picture "{image}" and then the video "{video}" together after the results`
   - Dependencies: T007 · Read: `tests/e2e/steps/step_r099_t030_then_picture_then_video.go` (new) · `tests/e2e/steps/step_r083_media_round.go` — both wire shapes per the row
-- [ ] T031 [P] [BDD-RED] `tellme says nothing about the video setting`
+- [X] T031 [P] [BDD-RED] `tellme says nothing about the video setting`
   - Read: `tests/e2e/steps/step_r099_t031_then_no_video_hint.go` (new) — captured `Stderr` has no case-sensitive whole-word `VIDEO`; nothing else asserted
-- [ ] T032 [BDD-ALIGN] `the request carried the image file "{name}"` (shared file — first of T032→T034)
+- [X] T032 [BDD-ALIGN] `the request carried the image file "{name}"` (shared file — first of T032→T034)
   - Read: `tests/e2e/steps/step_r062_image.go` (`recordedImages`: on the Vertex wire keep only `inlineData` parts whose `mimeType` starts with `image/`)
-- [ ] T033 [BDD-ALIGN] `the image was attached as a "{mime}" picture` (shared file — after T032)
+- [X] T033 [BDD-ALIGN] `the image was attached as a "{mime}" picture` (shared file — after T032)
   - Dependencies: T032 · Read: `tests/e2e/steps/step_r062_image.go` — confirm it reads through the filtered `recordedImages`; also confirm (no edit) that `the request offered exactly the agent tools` still passes unchanged
-- [ ] T034 [BDD-ALIGN] `the request carried no image` (shared file — after T033)
+- [X] T034 [BDD-ALIGN] `the request carried no image` (shared file — after T033)
   - Dependencies: T033 · Read: `tests/e2e/steps/step_r062_image.go`
-- [ ] T035 [P] [BDD-ALIGN] `the review shows every tool with no uses`
+- [X] T035 [P] [BDD-ALIGN] `the review shows every tool with no uses`
   - Dependencies: T005 · Read: `tests/e2e/steps/tool_usage.go` (`recordableToolNames`) — append `infratools.NewReadVideoTool(0)` exactly as the capability-maximal registry appends it (ADR 0069 D10; RF-069-4 — the hand-kept duplicate)
-- [ ] T036 subagent review (phase quality gate)
+- [X] T036 subagent review (phase quality gate)
   - Dependencies: T008–T035
   - Run `go test -count=1 ./tests/e2e/ -godog.paths=<repo>/specs/truth/features/cli/chat/reading-a-local-video.feature,<…>/offering-the-agent-tools.feature,<…>/accounting-for-the-tool-use.feature,<…>/reading-a-local-image.feature` (the suite's selection flag, `tests/e2e/suite_test.go`): **zero undefined / ambiguous steps**; every failure attributable to an assertion or the not-yet-implemented product; `reading-a-local-image.feature` stays **green** (the image-row filter must not change an image result). Re-run the topology audit (0 errors / 0 warnings).
 
