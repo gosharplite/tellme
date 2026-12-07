@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-07
-- **Deciders:** tellme owner (operator directive, 2026-12-07: *"Start a new aixbdd round, the goal is to close issue 212"*; the four product decisions D1–D4 taken by the operator before filing [#212](https://github.com/gosharplite/tellme/issues/212); Q1–Q3 in the round's `/axb-clarify`)
+- **Deciders:** tellme owner (operator directive, 2026-12-07: *"Start a new aixbdd round, the goal is to close issue 212"*; the four product decisions D1–D4 taken by the operator before filing [#212](https://github.com/gosharplite/tellme/issues/212); Q1–Q3 in the round's `/axb-clarify`; R-2 and R-3 on the [PR #213](https://github.com/gosharplite/tellme/pull/213) review)
 - **Related:** **ADR 0032** (agent image vision — this ADR **closes the `read_video` half of its §Forward RF-062-4**; `read_document` stays there) · **ADR 0033** (Gemini `inlineData`, the family-aware ceiling D4 reused here) · **ADR 0039** (`ToolSetSpec` — a capability is a field) · **ADR 0040** (in-band media, `tools.MediaTool`) · **ADR 0055** (round-scoped media placement) · **ADR 0061** (operator-declared direction — no security layer; small tool surface, D5) · **ADR 0012** (hermetic tests) · **ADR 0041** (the domain model moves in the same PR) · round-099 package `specs/plans/099-read-video-tool/` (`spec.md`, `research.md` Decisions 1–13)
 
 ## Context
@@ -35,14 +35,24 @@ model's request, so a tool is the only route — the same small-surface argument
 - **D4 — Formats and size.** **MP4** and **WebM** only. One **media ceiling table** shared by both tools
   (`MediaCeilingForFamily`, renamed from `ImageCeilingForFamily`; 32 MiB OpenAI-compatible, 14 MiB
   Gemini/Vertex; inclusive); past it, a loud refusal before any request carries the file.
-- **D5 — Content sniff (research Decisions 4–5).** MP4 = a leading `ftyp` box **and** a bounded ISO-BMFF walk
-  finding `moov → trak → mdia → hdlr` with handler `vide` — the **track handler**, not the brand, decides,
-  because HEIF/HEIC, AVIF, and M4A share the `ftyp` header and an audio-only `isom` file carries a "video"
-  brand. WebM = the EBML magic **and** the EBML header's `DocType` = `webm` (Q2 → 1); Matroska is refused.
-- **D6 — The refusal names what it found (research Decision 6).**
+- **D5 — Content sniff (research Decisions 4–5; PR #213 review).** MP4 = a leading `ftyp` box **and** a bounded
+  ISO-BMFF walk finding `moov → trak → mdia → hdlr` with handler `vide` — the **track handler**, not the brand,
+  decides, because HEIF/HEIC, AVIF, and M4A share the `ftyp` header and an audio-only `isom` file carries a
+  "video" brand. WebM = the EBML magic, the EBML header's `DocType` = `webm` (Q2), **and** a `Tracks` element
+  before the first `Cluster` holding a `TrackEntry` with `TrackType` 1 (video) — so an audio-only WebM is
+  refused like an audio-only MP4 (**R-2**, operator, 2026-12-07). Matroska is refused. Both walkers compare
+  every declared size as `uint64` against the bytes remaining before converting it, only sub-slice the file
+  (never allocate from a declared size), read `hdlr`'s `handler_type` at offset 16 (a FullBox), skip unknown
+  and `Void`/`CRC-32` EBML elements by size, refuse a `0x00` vint lead byte, accept an unknown-size WebM
+  `Segment`, NUL-trim `DocType`, and return at the first video track. A legacy QuickTime file without a leading
+  `ftyp` is refused as unknown content.
+- **D6 — The refusal names what it found (research Decision 6).** The size is checked first (a file both too
+  large and not a video gets the size refusal). Then
   `ERROR: the content is not a supported video (expected MP4 or WebM; found <kind>).` with `<kind>` from a
   closed set: `a Matroska video` · `an AVI video` · `a picture` · `an MP4-family file with no video track` ·
-  `unknown content`.
+  `a WebM file with no video track` · `unknown content` (incl. any structural error). The size refusal names
+  the selected family's limit in MiB — `ERROR: the video is too large to send inline (it exceeds the N MiB
+  limit).` — so a single global ceiling is observable as wrong (**R-3**, operator, 2026-12-07).
 - **D7 — The payload estimate is unchanged (Q1 → 1).** A video counts by its base64 byte expansion, exactly
   as an image. The estimate's contract is responsiveness, not accuracy; it over-reports video (≈ 220k
   estimated vs 3,080 measured on the probe above) and the measured line corrects it the same turn.
@@ -63,7 +73,9 @@ model's request, so a tool is the only route — the same small-surface argument
   ≤ 256 MB and request ≤ 500 MiB on migrated (Gemini 3+) endpoints; non-migrated Gemini 2.5 endpoints keep
   undocumented legacy limits.
 - Gemini Developer API video page: inline requests *"under 20MB total request size"*.
-- The 14 MiB ceiling (≈ 19.6 MB after base64) fits under every bound found — kept.
+- The 14 MiB ceiling bounds the **part**: 14,680,064 B → 19,573,420 B in base64, which fits every bound found
+  (426,580 B under the Developer API's 20 MB request bound) — kept. It does **not** bound the request: the
+  persona, tool declarations, history and other media come on top (RF-069-6).
 
 ## Alternatives considered
 
@@ -73,6 +85,7 @@ model's request, so a tool is the only route — the same small-surface argument
 - **OpenAI-compatible only** — a Gemini `VIDEO: true` would need a loud refusal (D3, operator).
 - **A brand allow-list or deny-list for MP4** — both accept an audio-only `isom` file (research Decision 4).
 - **Accepting any EBML file as WebM, or adding Matroska** — declined in Q2.
+- **Reading only the WebM `DocType`** (this ADR's first draft) — accepts an audio-only WebM; superseded by R-2.
 - **A duration-based estimate, or "unknown"** — declined in Q1.
 - **A `VIDEO` hint on provider rejection** — declined in Q3.
 - **An MP4/EBML parsing library** — a large dependency for four box types and one element (research Decision 13).
@@ -88,7 +101,10 @@ model's request, so a tool is the only route — the same small-surface argument
 ## Verification
 
 Hermetic only (ADR 0012): the E2E journey `reading-a-local-video.feature` through the fake OpenAI-compatible
-and Gemini providers with synthetic fixtures generated in the test helpers; unit pins for the sniff matrix,
+and Gemini providers with synthetic fixtures generated in the test helpers; header-only slices of real
+ffmpeg 7.0.2 outputs (faststart and `moov`-at-end MP4, `-f mov`, an fMP4 init segment, audio-only MP4/M4A,
+VP9 and Opus-only WebM) committed with their generator script, so the sniff is not tested only against
+fixtures written beside it; unit pins for the sniff matrix,
 the ceiling boundary both ways per family, the `video_url` branch (a falsifiability witness — reverting it to
 `image_url` reds), the Gemini `mimeType`, the text-only/image-only golden bodies, the estimate, the placement,
 the four `VISION`×`VIDEO` offered sets, and the non-persistence of video; a fuzz target over both walkers. A
@@ -118,6 +134,12 @@ live spot-check against a real video-reading endpoint is a non-gating closeout s
   imported packages but **not reached** by tellme's code, so the gate passes. **The underlying limit
   stands** (ADR 0066 §Forward): the floor is recorded, not machine-checked, so the next stdlib
   advisory will red the gate again with no repo change.
+- **RF-069-6** — **the request can exceed a provider's request bound although each part fits.** A 14 MiB video
+  part leaves 426,580 B under the Gemini Developer API's 20 MB **request** bound; the persona, the tool
+  declarations, the history, and the round's other media come on top, and the media message stays in the turn
+  for its later rounds. This is ADR 0032 RF-062-3 / RF-062-8 (no aggregate bound), made easier to reach by
+  video. An over-bound request fails loudly at the provider, never silently. *Trigger:* a reported provider
+  rejection of a request whose largest part was within its ceiling.
 - **Unchanged and still open in ADR 0032:** `read_document` (RF-062-4's remainder), the Files-API leg
   (RF-062-2), an aggregate inline bound (RF-062-3/RF-062-8 — videos make it easier to reach), a CLI media flag
   (RF-062-5), media replay across sessions (RF-062-6).

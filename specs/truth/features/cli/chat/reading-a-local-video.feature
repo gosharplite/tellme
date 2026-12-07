@@ -4,10 +4,12 @@ Feature: Reading a local video with the agent
   # local video and show it to a provider that declares it can take video (`VIDEO: true`), on BOTH
   # families: the OpenAI-compatible wire carries it as an inline `video_url` data-URI part, the
   # Gemini/Vertex wire as an `inlineData` blob with the video's MIME type. The video's kind comes from its
-  # CONTENT (an MP4 must hold a video track; a WebM must declare the `webm` document type), never its name.
+  # CONTENT (an MP4 must hold a video track; a WebM must declare the `webm` document type AND a video
+  # track — the round-099 PR-review decision R-2), never its name.
   # The `read_video` tool is offered ONLY when the selected provider declares `VIDEO: true` — independently
   # of `VISION`. A video past the selected family's inline ceiling, or a file that is not a supported video,
-  # fails LOUDLY (the refusal names what was found) and no video reaches the request. A provider that
+  # fails LOUDLY (the size refusal names the selected family's limit in MiB — decision R-3; the kind refusal
+  # names what was found) and no video reaches the request. A provider that
   # declares `VIDEO: true` but rejects the video fails exactly as any provider failure does today.
   # Acceptance journey: specs/plans/099-read-video-tool/features/acceptance/reading-a-local-video-with-the-agent.feature.
   #
@@ -60,6 +62,16 @@ Feature: Reading a local video with the agent
       And tellme prints the provider's answer "a ball bouncing"
       And tellme exits successfully
 
+    Example: The model reads a WebM recording and the Vertex request carries it as WebM
+      Given the operator has a runnable tellme installation
+      And the runtime home is "ait-tmg"
+      And the workspace holds a video file "talk.webm" in the WebM format
+      And a configured Gemini provider "lens" that can take videos and whose endpoint asks tellme to read the video "talk.webm" and then answers with "a person speaking"
+      When the operator starts tellme with the prompt "Summarise talk.webm"
+      Then the request carried the video file "talk.webm"
+      And the video was attached as a "video/webm" video
+      And tellme exits successfully
+
   Rule: The read-video tool is offered only when the selected model is declared to take videos
 
     Example: A model declared for neither pictures nor videos is offered no read-video tool
@@ -76,6 +88,22 @@ Feature: Reading a local video with the agent
       And a configured provider "screen" that can take videos whose endpoint reports the offered tools and then answers with "ready"
       When the operator starts tellme with the prompt "What tools can you use?"
       Then the request offered the read-video tool
+      And tellme exits successfully
+
+    Example: A Gemini model declared for videos is offered the read-video tool
+      Given the operator has a runnable tellme installation
+      And the runtime home is "ait-tmg"
+      And a configured Gemini provider "lens" that can take videos whose endpoint answers with "ready"
+      When the operator starts tellme with the prompt "What tools can you use?"
+      Then the request offered the read-video tool
+      And tellme exits successfully
+
+    Example: A Gemini model not declared for videos is offered no read-video tool
+      Given the operator has a runnable tellme installation
+      And the runtime home is "ait-tmg"
+      And a configured Gemini provider "plain" that cannot take videos whose endpoint answers with "text only"
+      When the operator starts tellme with the prompt "What tools can you use?"
+      Then the request offered no read-video tool
       And tellme exits successfully
 
   Rule: Taking videos and taking pictures are declared independently
@@ -105,7 +133,7 @@ Feature: Reading a local video with the agent
       And the request offered the read-image tool
       And tellme exits successfully
 
-  Rule: A video past the selected family's size limit is refused before it is sent
+  Rule: A video past the selected family's size limit is refused before it is sent, naming that limit
 
     Example: A video past every limit is refused on the OpenAI-compatible family
       Given the operator has a runnable tellme installation
@@ -113,7 +141,7 @@ Feature: Reading a local video with the agent
       And the workspace holds a video file "long.mp4" larger than every video size limit
       And a configured provider "screen" that can take videos and whose endpoint asks tellme to read the video "long.mp4" and then answers with "ok"
       When the operator starts tellme with the prompt "What happens in long.mp4?"
-      Then the tool result reported the video is too large
+      Then the tool result reported the video is too large for the 32 MiB limit
       And the request carried no video
       And tellme exits successfully
 
@@ -123,7 +151,7 @@ Feature: Reading a local video with the agent
       And the workspace holds a video file "medium.mp4" larger than the Gemini video size limit but within the other limit
       And a configured Gemini provider "lens" that can take videos and whose endpoint asks tellme to read the video "medium.mp4" and then answers with "ok"
       When the operator starts tellme with the prompt "What happens in medium.mp4?"
-      Then the tool result reported the video is too large
+      Then the tool result reported the video is too large for the 14 MiB limit
       And the request carried no video
       And tellme exits successfully
 
@@ -148,6 +176,18 @@ Feature: Reading a local video with the agent
         | old.mp4    | an AVI video                   | an AVI video                           |
         | photo.mp4  | a HEIC picture                 | an MP4-family file with no video track |
         | song.mp4   | sound only, in the MP4 family  | an MP4-family file with no video track |
+        | voice.webm | sound only, in the WebM format | a WebM file with no video track        |
+
+    Example: A Gemini model is spared a file that is not a video, too
+      Given the operator has a runnable tellme installation
+      And the runtime home is "ait-tmg"
+      And the workspace holds a file "movie.webm" whose content is "a Matroska video"
+      And a configured Gemini provider "lens" that can take videos and whose endpoint asks tellme to read the video "movie.webm" and then answers with "ok"
+      When the operator starts tellme with the prompt "What is in movie.webm?"
+      Then the tool result reported the content is not a supported video
+      And the refusal named what it found as "a Matroska video"
+      And the request carried no video
+      And tellme exits successfully
 
   Rule: A picture and a video read in one step are shown together, in call order, after the results
 
@@ -160,6 +200,16 @@ Feature: Reading a local video with the agent
       When the operator starts tellme with the prompt "Is frame.png taken from clip.mp4?"
       Then the step showed the picture "frame.png" and then the video "clip.mp4" together after the results
       And tellme prints the provider's answer "the frame is from the clip"
+      And tellme exits successfully
+
+    Example: A Gemini model reads a picture and then a video in one step
+      Given the operator has a runnable tellme installation
+      And the runtime home is "ait-tmg"
+      And the workspace holds an image file "frame.png" that is a PNG picture
+      And the workspace holds a video file "clip.mp4" in the MP4 format
+      And a configured Gemini provider "lens" that can take images and videos and whose endpoint asks tellme, in one step, to read the image "frame.png" and then the video "clip.mp4" and then answers with "the frame is from the clip"
+      When the operator starts tellme with the prompt "Is frame.png taken from clip.mp4?"
+      Then the step showed the picture "frame.png" and then the video "clip.mp4" together after the results
       And tellme exits successfully
 
   Rule: A turn that reads no video is untouched
@@ -190,7 +240,9 @@ Feature: Reading a local video with the agent
   # FR-012, NFR-001, NFR-002, NFR-004, EC-001, EC-004, EC-006): the payload estimate counts a video by its
   # size exactly as a picture (clarify Q1); text-only and picture-only requests stay byte-identical on both
   # families; a video is never stored in the session history; each family's limit is inclusive at the
-  # boundary; an empty or unreadable file is refused; a stale request for the tool after the provider stopped
-  # declaring video takes the existing unknown-tool path; reverting the `video_url` part to `image_url` reds a
-  # pin. The acceptance's open marker (the Gemini video bound) was resolved by technical research: the
-  # 14 MiB ceiling fits every documented bound (ADR 0069, live spec 2026-12-07).
+  # boundary; an empty or unreadable file is refused; a reason-less `read_video` call never executes; a stale
+  # request for the tool after the provider stopped declaring video takes the existing unknown-tool path; a
+  # legacy QuickTime file without a leading `ftyp` is refused as unknown content; a file both too large and not
+  # a video gets the size refusal; reverting the `video_url` part to `image_url` reds a pin (spec EC-005,
+  # EC-009, EC-010 added by the PR #213 review). The Gemini video bound was resolved by technical research:
+  # the 14 MiB part fits every documented bound (ADR 0069, live spec 2026-12-07).

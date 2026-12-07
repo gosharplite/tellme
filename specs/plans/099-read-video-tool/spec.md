@@ -4,7 +4,7 @@
 
 **Created Date**: 2026-12-07
 
-**Status**: Draft — produced by `/axb-specify`. **Clarify CLOSED** for this skill: four decisions were taken by the operator before the issue was filed (D1–D4, recorded on [#212](https://github.com/gosharplite/tellme/issues/212) §2); `/axb-clarify` round 1 asked three more, one recommended option each — **Q1 → 1**, **Q2 → 1**, **Q3 → 1** (3 of the 5-question budget used). No `specs/truth/**` file is written by this skill.
+**Status**: Draft — produced by `/axb-specify`. **Clarify CLOSED** for this skill: four decisions were taken by the operator before the issue was filed (D1–D4, recorded on [#212](https://github.com/gosharplite/tellme/issues/212) §2); `/axb-clarify` round 1 asked three more, one recommended option each — **Q1 → 1**, **Q2 → 1**, **Q3 → 1** (3 of the 5-question budget used). **`/axb-clarify-over-specs` pass (2026-12-07, PR [#213](https://github.com/gosharplite/tellme/pull/213) review `6214911422`):** the operator decided **R-2** and **R-3** (below) and the spec was reconciled with the later research (**R-1**); the three open markers were closed; no `/axb-clarify` round was needed (both new questions were answered on the PR). No `specs/truth/**` file is written by this skill.
 
 **Branch base**: off `dev` `d24223f` (the session-90 closeout head).
 
@@ -46,6 +46,9 @@
 | **Q1** | The pre-flight **token estimate is unchanged**: a video counts by its base64 byte expansion, exactly as an image does. The over-estimate (≈220k estimated vs 3,080 measured for the issue's probe) is a disclosed property, not a defect — the estimate's contract is responsiveness, not accuracy (round-011 research Decision 5), and the measured line reports the true count the same turn. | `/axb-clarify` round 1, option 1 |
 | **Q2** | WebM is told from Matroska by reading the EBML **`DocType`**: `webm` is accepted as `video/webm`; `matroska` (or any other / absent DocType) is a loud refusal naming the detected kind. | `/axb-clarify` round 1, option 1 |
 | **Q3** | A provider that declares `VIDEO: true` but rejects a video surfaces **today's provider error unchanged** — no new hint line, no new chrome. A wrong declaration is the operator's, exactly as a wrong `VISION: true` is (round 062 edge case). | `/axb-clarify` round 1, option 1 |
+| **R-1** | An MP4 is recognised by its **video track**, not its brand: a leading `ftyp` box **and** at least one track whose media handler is video. Any brand passes (QuickTime `qt  ` included); a still image or audio-only file in the same container family is refused. | `research.md` Decision 4 (brands cannot tell an audio-only `isom` file from a video) — reconciled here |
+| **R-2** | A WebM must likewise **declare a video track** (a track whose type is video), not only the `webm` document type: an audio-only WebM is refused, the same rule as for MP4. | operator, 2026-12-07 (PR #213 review item 2) |
+| **R-3** | The size refusal **names the selected family's limit in MiB** (32 on the OpenAI-compatible family, 14 on Gemini/Vertex), so a single global ceiling is observable as wrong. | operator, 2026-12-07 (PR #213 review item 3) |
 
 **Non-negotiable invariants (carried from rounds 062/063/070/083):**
 
@@ -63,7 +66,7 @@
 
 As an operator running a self-hosted OpenAI-compatible model that reads video, I want the agent to be able to open a local MP4 or WebM and show it to the model, so that I can discuss a video with it the way I already discuss an image.
 
-**Why this priority**: This is the operator value the issue exists for, and the OpenAI-compatible family is where the live evidence is (issue §4). Without it nothing else in the round has a user outcome.
+**Why this priority**: This is the operator value the issue exists for, and the OpenAI-compatible family is where the live evidence is (issue §4). It carries the `VIDEO` key it needs (FR-006), so it is deliverable on its own.
 
 **Independent verification method**: With a fake OpenAI-compatible provider whose config entry carries `VIDEO: true`, script a turn whose model calls `read_video` on an MP4 fixture, then on a WebM fixture; capture the outgoing request and confirm one `video_url` part whose `data:` URI decodes to the file's bytes with the sniffed MIME type.
 
@@ -77,14 +80,15 @@ As an operator running a self-hosted OpenAI-compatible model that reads video, I
 **Functional Requirements (FR)**:
 
 - **FR-001**: tellme MUST offer a `read_video` agent tool with a required `filepath` argument and the universal required `reason` argument, whose declaration is well-formed (`required ⊆ properties`, round 031) and carries the reader resource contract (30 s default, nil-error timeout result). [Verification Intent: observable → acceptance scenario 1]
-- **FR-002**: `read_video` MUST resolve the kind from the file's **content**, never its name or a declared MIME: an ISO-BMFF file (`ftyp` box at byte offset 4) whose brands identify **video** → `video/mp4` (QuickTime-branded included); an EBML file (`1A 45 DF A3`) whose `DocType` is `webm` → `video/webm` (Q2). [Verification Intent: observable → acceptance scenarios 1, 2]
-- **FR-003**: Any other content — an unrecognised kind, a Matroska/other `DocType`, a missing `DocType`, a non-video ISO-BMFF brand (EC-003), an image, text, or an empty file — MUST be a loud recoverable `ERROR:` tool result naming the detected or unknown kind; nothing is attached. [Verification Intent: observable → acceptance scenario 3]
+- **FR-002**: `read_video` MUST resolve the kind from the file's **content**, never its name or a declared MIME: a file whose first box is `ftyp` **and** that holds at least one **video track** → `video/mp4`, whatever its brand (QuickTime-branded included; R-1); a file with the EBML signature (`1A 45 DF A3`) whose document type is `webm` **and** that declares at least one **video track** → `video/webm` (Q2, R-2). [Verification Intent: observable → acceptance scenarios 1, 2]
+- **FR-003**: Any other content — an unrecognised kind, a Matroska or other document type, a missing document type, an MP4-family or WebM file with no video track (EC-003, EC-008), an image, text, or an empty file — MUST be a loud recoverable `ERROR:` tool result naming the detected or unknown kind; nothing is attached. [Verification Intent: observable → acceptance scenario 3]
 - **FR-004**: On the OpenAI-compatible wire, a `video/*` media part MUST be serialized as `{"type":"video_url","video_url":{"url":"data:<mime>;base64,<bytes>"}}`; an `image/*` part MUST stay `image_url`. [Verification Intent: observable → acceptance scenarios 1, 2]
-- **FR-005**: A video larger than the selected provider's family ceiling (32 MiB on the OpenAI-compatible family; inclusive at the limit) MUST be a loud recoverable `ERROR:` naming the limit, emitted before any request carries it — never truncated, partially sent, or sent anyway (D4). [Verification Intent: observable → acceptance scenario 4]
+- **FR-005**: A video larger than the selected provider's family ceiling (32 MiB on the OpenAI-compatible family; inclusive at the limit) MUST be a loud recoverable `ERROR:` naming **that family's** limit in MiB (R-3), emitted before any request carries it — never truncated, partially sent, or sent anyway (D4). [Verification Intent: observable → acceptance scenario 4]
+- **FR-006**: The provider config MUST accept a boolean `VIDEO` key, default `false`; tellme MUST NOT infer video capability from a model name, a family, `VISION`, or a served-API probe (D1). [Verification Intent: observable → User Story 2 acceptance scenarios 1, 2]
 
 **Non-Functional Requirements (NFR)**:
 
-- **NFR-001**: The video path MUST be pinned hermetically at the adapter: removing the `video_url` branch (falling back to `image_url`) MUST turn a unit pin red. [Verification Intent: unobservable → unit pin (falsifiability witness over the request body via a fake `http.RoundTripper`)]
+- **NFR-001**: The video path MUST be pinned hermetically at the adapter: removing the `video_url` branch (falling back to `image_url`) MUST turn a unit pin red. [Verification Intent: unobservable → unit pin (a falsifiability witness over the captured request body, no network)]
 
 ---
 
@@ -92,7 +96,7 @@ As an operator running a self-hosted OpenAI-compatible model that reads video, I
 
 As an operator, I want `read_video` to appear only for providers I have declared as video-capable — independently of `VISION` — so that a text-only or image-only model is never handed a video and the tool surface stays a truthful function of my config.
 
-**Why this priority**: It is the safety net for Story 1 (I-4) and the truth change every other surface depends on, but it has no user value until Story 1 exists.
+**Why this priority**: It is the safety net for Story 1 (I-4) and keeps the tool surface truthful. It is demonstrable on its own from the offered tool list and the `--tool-usage` report — no video needs to be read — so it is ordered after the story that delivers the reading.
 
 **Independent verification method**: Assemble the production tool registry under each combination of `VISION` and `VIDEO` and assert the offered set; run `--tool-usage` and assert the union lists `read_video`.
 
@@ -105,7 +109,6 @@ As an operator, I want `read_video` to appear only for providers I have declared
 
 **Functional Requirements (FR)**:
 
-- **FR-006**: The provider config MUST accept a boolean `VIDEO` key, default `false`; tellme MUST NOT infer video capability from a model name, a family, `VISION`, or a served-API probe (D1). [Verification Intent: observable → acceptance scenarios 1, 2]
 - **FR-007**: The offered tool set MUST include `read_video` **iff** the selected provider declares `VIDEO: true`, and `read_image` **iff** it declares `VISION: true` — the two gates independent. [Verification Intent: observable → acceptance scenarios 1, 2, 3]
 - **FR-008**: The `--tool-usage` recordable union MUST include `read_video` regardless of the selected provider (the ADR 0032 F-062-1 precedent for `read_image`). [Verification Intent: observable → acceptance scenario 4]
 
@@ -122,12 +125,13 @@ As an operator using a Gemini/Vertex model that reads video, I want `read_video`
 **Acceptance scenarios**:
 
 1. **Given** the selected provider is Gemini/Vertex with `VIDEO: true`, **When** the model calls `read_video` on a local MP4, **Then** the round's media message carries exactly one `inlineData` part with `mimeType: video/mp4` decoding to the file's bytes.
-2. **Given** the same provider, **When** the model calls `read_video` on a video larger than 14 MiB, **Then** the tool result is a loud `ERROR:` naming the limit, emitted before any request carries it.
+2. **Given** the same provider, **When** the model calls `read_video` on a video larger than 14 MiB, **Then** the tool result is a loud `ERROR:` naming the 14 MiB limit, emitted before any request carries it.
+3. **Given** a Gemini/Vertex provider with or without `VIDEO: true`, **When** tellme assembles the offered tools, **Then** `read_video` is offered exactly when `VIDEO: true` (FR-007 holds on this family too).
 
 **Functional Requirements (FR)**:
 
 - **FR-009**: On the Gemini/Vertex wire, a `video/*` media part MUST be serialized as an `inlineData` blob carrying its sniffed `mimeType` and the file's base64 bytes. [Verification Intent: observable → acceptance scenario 1]
-- **FR-010**: The Gemini/Vertex family ceiling (14 MiB, inclusive) MUST apply to `read_video` exactly as to `read_image` — the same single ceiling table (D4). [Verification Intent: observable → acceptance scenario 2] [NEEDS CLARIFICATION: whether Vertex's inline bound for **video** parts matches the image-derived 14 MiB — a live-spec fact for `/axb-technical-research` (Bootstrap Agent Rule 12), not an operator decision; non-blocking for `/axb-spec-by-example`. If the live bound is lower, research reports it back before truth is written.]
+- **FR-010**: The Gemini/Vertex family ceiling (14 MiB, inclusive) MUST apply to `read_video` exactly as to `read_image` — the same single ceiling table (D4). Resolved by the live-spec check (`research.md`, ADR 0069): the 14 MiB **part** fits every documented inline bound; the **whole request** may still exceed the Gemini Developer API's 20 MB request bound once the persona, tool declarations, history and other media are added (a 14 MiB part leaves 426,580 B) — a recorded residual (ADR 0069 §Forward; ADR 0032 RF-062-3/8), not a requirement. [Verification Intent: observable → acceptance scenario 2]
 
 ---
 
@@ -135,11 +139,14 @@ As an operator using a Gemini/Vertex model that reads video, I want `read_video`
 
 - **EC-001**: When a file is exactly at the family ceiling, it MUST be accepted; one byte over MUST be the loud refusal (both families). [Verification Intent: unobservable → unit pin (boundary both ways, per family)]
 - **EC-002**: When a file is a Matroska (`DocType` `matroska`) or an EBML file whose `DocType` cannot be found in the header, `read_video` MUST refuse it loudly naming the kind (Q2). [Verification Intent: observable → User Story 1 acceptance scenario 3]
-- **EC-003**: When a file is ISO-BMFF but its brands identify a still image (HEIF/HEIC, AVIF) or audio-only content (M4A/M4B), `read_video` MUST refuse it loudly rather than label it `video/mp4`. [Verification Intent: unobservable → unit pin over the sniff] [NEEDS CLARIFICATION: whether the brand check is an allow-list of video brands or a deny-list of image/audio brands — a mechanism choice for `/axb-technical-research`; the behaviour (refuse non-video ISO-BMFF) is settled by D4. Non-blocking.]
+- **EC-003**: When a file starts with an `ftyp` box but holds no video track — a still image (HEIF/HEIC, AVIF) or audio-only content (M4A/M4B, or an audio-only file with a generic brand) — `read_video` MUST refuse it loudly, naming it as an MP4-family file with no video track, rather than label it `video/mp4` (R-1). [Verification Intent: observable → User Story 1 acceptance scenario 3; unobservable → unit pin over the sniff for the variants not in Gherkin]
 - **EC-004**: When the file is empty, truncated before its magic bytes, or unreadable, `read_video` MUST return a loud recoverable error and attach nothing. [Verification Intent: unobservable → unit pin]
-- **EC-005**: When a `read_video` call carries no renderable `reason`, it MUST be refused before it executes (the universal gate, round 056). [Verification Intent: observable → the existing reason-gate journey, extended to `read_video` by `/axb-dsl-refine`]
+- **EC-005**: When a `read_video` call carries no renderable `reason`, it MUST be refused before it executes (the universal gate, round 056). [Verification Intent: unobservable → unit pin (the universal gate is tool-agnostic; `/axb-dsl-refine` added no reason-gate Example, so a pin proves `read_video` is not special-cased)]
 - **EC-006**: When a stale history names `read_video` but the selected provider does not declare `VIDEO`, the loop's existing "tool not available" path MUST apply unchanged. [Verification Intent: unobservable → unit pin]
-- **EC-007**: When a provider declares `VIDEO: true` but rejects the video (e.g. a llama.cpp server without ffmpeg), the failure MUST surface as today's provider error — frozen phrase and exit code unchanged, no added hint (Q3). [Verification Intent: observable → the existing provider-failure journey (no new row)]
+- **EC-007**: When a provider declares `VIDEO: true` but rejects the video (e.g. a llama.cpp server without ffmpeg), the failure MUST surface as today's provider error — frozen phrase and exit code unchanged, no added hint (Q3). [Verification Intent: observable → `reading-a-local-video.feature` (a rejecting-endpoint Example reusing the provider-failure Thens, plus one Then asserting no `VIDEO` hint)]
+- **EC-008**: When a WebM file declares no video track (e.g. audio only), `read_video` MUST refuse it loudly rather than label it `video/webm` (R-2). [Verification Intent: observable → User Story 1 acceptance scenario 3]
+- **EC-009**: When a QuickTime file does not start with an `ftyp` box (a legacy layout whose first box is `wide`, `mdat`, or `moov`), `read_video` MUST refuse it as unknown content — D4's "QuickTime included" covers only files with a leading `ftyp`. [Verification Intent: unobservable → unit pin]
+- **EC-010**: When a file is both too large and not a supported video, the size refusal MUST win (the size is checked before the content is read). [Verification Intent: unobservable → unit pin]
 
 ## Requirements *(required)*
 
@@ -147,34 +154,34 @@ As an operator using a Gemini/Vertex model that reads video, I want `read_video`
 
 #### Functional Requirements
 
-- **FR-011**: When one tool round reads both an image and a video, the round's single media message (ADR 0055) MUST carry both parts **in call order**, after all of that round's `tool` results, on either family. [Verification Intent: observable → a mixed-media journey in `reading-a-local-video.feature` (to be written by `/axb-spec-by-example`)]
-- **FR-012**: A video part MUST count toward the pre-flight payload estimate by its base64 byte expansion, exactly as an image part does — no duration term, no "unknown" marker; the payload status line's wording is unchanged (Q1). [Verification Intent: unobservable → unit pin over `EstimateTokens` with a video part]
+- **FR-011**: When one tool round reads both an image and a video, the round's single media message (ADR 0055) MUST carry both parts **in call order**, after all of that round's `tool` results, on either family. [Verification Intent: observable → the picture-then-video Examples in `reading-a-local-video.feature`, one per family]
+- **FR-012**: A video part MUST count toward the pre-flight payload estimate by its base64 byte expansion, exactly as an image part does — no duration term, no "unknown" marker; the payload status line's wording is unchanged (Q1). [Verification Intent: unobservable → unit pin over the payload estimate with a video part]
 
 #### Non-Functional Requirements
 
 - **NFR-002**: Text-only and image-only turns MUST produce request bodies **byte-identical** to the pre-round shape on both families (I-1). [Verification Intent: unobservable → unit pin (golden request bodies, both adapters)]
-- **NFR-003**: Every gate check for this round MUST be hermetic — fake providers and fixture files only; no network, no credential, no live endpoint (ADR 0012). A live spot-check against a real video-reading endpoint is a non-gating closeout step. [Verification Intent: unobservable → `make verify` (`verify-no-network`) + the E2E contract running offline]
-- **NFR-004**: Video media MUST NOT be persisted with the turn — the history step stores the tool's text result only, as for images (round 062). [Verification Intent: unobservable → unit pin over the persisted `history.Entry`]
+- **NFR-003**: Every gate check for this round MUST be hermetic — fake providers and fixture files only; no network, no credential, no live endpoint (ADR 0012). A live spot-check against a real video-reading endpoint is a non-gating closeout step. [Verification Intent: unobservable → the repository's existing no-network gate + the E2E contract running offline]
+- **NFR-004**: Video media MUST NOT be persisted with the turn — the history step stores the tool's text result only, as for images (round 062). [Verification Intent: unobservable → unit pin over the persisted history line]
 
 ### Key Entities *(required if the feature involves data)*
 
-- **The video media part** — a `tools.MediaPart` whose MIME type is `video/mp4` or `video/webm`; the same in-flight type images use, never persisted.
+- **The video media part** — a media part whose MIME type is `video/mp4` or `video/webm`; the same in-flight shape images use, never persisted.
 - **The provider video capability (`VIDEO`)** — the per-provider declaration that a video may be sent; independent of `VISION`.
 - **The offered tool set** — now a function of **two** independent capabilities (`VISION` → `read_image`, `VIDEO` → `read_video`).
-- **The video content sniff** — ISO-BMFF `ftyp` + video brand → `video/mp4`; EBML + `DocType webm` → `video/webm`.
-- **The family ceiling table** — the one table both media tools read (32 MiB / 14 MiB).
-- **The `ToolGate` (domain model)** — gains a `video` value beside `vision` and `none`.
+- **The video content sniff** — a leading `ftyp` box + a video track → `video/mp4`; the EBML signature + document type `webm` + a video track → `video/webm`; anything else is refused with the kind it found.
+- **The family ceiling table** — the one table both media tools read (32 MiB / 14 MiB); the size refusal names the selected family's figure (R-3).
+- **The tool capability gate (domain model)** — gains a `video` value beside `vision` and `none`.
 
 ## Success Criteria *(required)*
 
 ### Measurable Outcomes
 
 - **SC-001**: With `VIDEO: true` on each family, a turn that calls `read_video` on an MP4 completes and its captured request carries the video (decoded bytes == file bytes; sniffed MIME) — 2 of 2 families. [Verification Intent: observable → User Story 1 scenario 1, User Story 3 scenario 1]
-- **SC-002**: Each of the eight refusal fixtures (PNG, text, empty, MKV, EBML-without-DocType, AVI, HEIC, M4A) yields a loud `ERROR:` and zero attached media. [Verification Intent: observable → User Story 1 scenario 3; unobservable → unit pin for the fixtures not in Gherkin]
+- **SC-002**: Each of the ten refusal fixtures (PNG, text, empty, MKV, EBML without a document type, AVI, HEIC, M4A, audio-only MP4, audio-only WebM) yields a loud `ERROR:` and zero attached media. [Verification Intent: observable → User Story 1 scenario 3; unobservable → unit pin for the fixtures not in Gherkin]
 - **SC-003**: Every one of the four `VISION`×`VIDEO` combinations offers exactly the expected tools, asserted against the production assembler. [Verification Intent: observable → User Story 2 scenarios 1–3]
 - **SC-004**: Text-only and image-only request bodies are byte-identical to the pre-round goldens on both families (0 differing bytes). [Verification Intent: unobservable → unit pin]
 - **SC-005**: Each changed behaviour (the `video_url` branch, the `VIDEO` gate, the sniff, the ceiling) has a reproduced falsifiability witness — reverting it turns a named check red. [Verification Intent: unobservable → `[WITNESS]` pins scheduled by `/axb-tasks`]
-- **SC-006**: `make check-full` is green; the topology audit reports 0 errors / 0 warnings; `modelith-check` shows no drift; `go.mod`/`go.sum` unchanged. [Verification Intent: unobservable → `make check-full` + the advisory topology audit]
+- **SC-006**: The full local quality gate (static checks, the E2E contract, the race detector) is green; the Gherkin/DSL topology audit reports 0 errors / 0 warnings; the domain model shows no drift; no dependency is added. [Verification Intent: unobservable → the full local gate run + the advisory topology audit]
 
 ## Assumptions
 
@@ -183,7 +190,7 @@ As an operator using a Gemini/Vertex model that reads video, I want `read_video`
 - **A3**: A **new ADR, 0069**, records D1–D4 and Q1–Q3 and **closes the `read_video` half of ADR 0032 RF-062-4**; `read_document` remains in RF-062-4. No existing ADR body is edited.
 - **A4**: The domain model is load-bearing (ADR 0041): `docs/domain-model/tellme.modelith.yaml` gains the `video` `ToolGate` value and the `Provider.video` attribute in the same PR.
 - **A5**: Frames are sampled **server-side** (issue §4); tellme sends the file whole (I-5).
-- **A6**: The fixtures can be small synthetic files that carry valid magic bytes and brands/DocType; gate checks do not need decodable video.
+- **A6**: Gate checks do not need decodable video: the E2E fixtures are small synthetic files carrying the structures the sniff reads, and the sniff's unit pins also use a few KB of **real encoder headers** (header-only slices of files written by common encoders) so the parser is not only tested against fixtures written beside it.
 
 ## Out of scope
 

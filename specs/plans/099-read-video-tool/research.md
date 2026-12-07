@@ -41,13 +41,18 @@ Egress tested (HTTP 200/301), then fetched 2026-12-07:
 | Vertex *video understanding* page (`docs.cloud.google.com/…/multimodal/video-understanding`) | Model table lists `video/mp4` **and** `video/webm` (also flv, quicktime, mpeg, mpg, wmv, 3gpp). Limits: *"each inline attachment (`inline_data`) can't exceed 256 MB on standard Gemini 3 and later models … the total compressed HTTP or gRPC request payload can't exceed 500 MiB"*; non-migrated Gemini 2.5 endpoints *"enforce legacy file size … limits"* (figures not stated). Default sampling 1 fps; 70 tokens/frame at default resolution on Gemini 3.x/4.x. |
 | Gemini Developer API *video understanding* page (`aistudio.google.com/docs/video-understanding`) | *"suitable for shorter videos under 20MB total request size"*; *"Always use the Files API when the total request size … is larger than 20 MB"* (a later table says "< 100MB" — the page is internally inconsistent; the 20 MB prose is the binding conservative reading). |
 
-**Conclusion:** the **14 MiB** Gemini/Vertex ceiling (base64 ≈ 18.7 MiB ≈ 19.6 MB on the wire) sits **under
-every bound found** — the Developer API's 20 MB request, Vertex's 256 MB part / 500 MiB request on migrated
-endpoints, and (by its original derivation) the legacy ≈ 20 MB inline request bound. The live bound is
-**not lower** than 14 MiB, so FR-010 stands as written and D4's single ceiling table is kept unchanged. (A
-higher Vertex ceiling is possible on migrated endpoints but would split the table by endpoint generation —
-recorded in ADR 0069 §Forward, not done.) The webm/mp4 acceptance is a **documented** fact; live acceptance
-of an actual tellme request is the non-gating closeout spot-check (NFR-003).
+**Conclusion (corrected 2026-12-07, PR #213 review item 12):** the **14 MiB** Gemini/Vertex ceiling bounds the
+**video part**, and the part fits every documented bound: 14 MiB = 14,680,064 B → **19,573,420 B** in base64,
+under the Developer API's 20 MB request bound (by **426,580 B**), under Vertex's 256 MB part / 500 MiB request on
+migrated endpoints, and under the legacy ≈ 20 MB inline request bound it was originally derived from. It does
+**not** bound the **request**: the persona, the tool declarations, the history, and any other media of the round
+come on top — and the media message stays in the turn for its later rounds — so a request carrying a near-ceiling
+video can still exceed the Developer API's 20 MB. That is the aggregate-bound gap ADR 0032 RF-062-3 / RF-062-8
+already records; videos make it easier to reach (ADR 0069 §Forward **RF-069-6**). So: the live part bound is
+**not lower** than 14 MiB, FR-010 stands, and D4's single ceiling table is kept. (A higher Vertex ceiling is
+possible on migrated endpoints but would split the table by endpoint generation — ADR 0069 RF-069-1.) The
+webm/mp4 acceptance is a **documented** fact; live acceptance of an actual tellme request is the non-gating
+closeout spot-check (NFR-003).
 
 ## Decisions (this phase)
 
@@ -95,55 +100,100 @@ of an actual tellme request is the non-gating closeout spot-check (NFR-003).
   - Keep the `Image…` names with a doc comment — cheaper, but the identifier contradicts its second caller.
   - A separate video ceiling table — rejected by the operator in D4.
 
-## Decision 4: MP4 sniff — an ISO-BMFF box walk that requires a video track (resolves spec EC-003)
+## Decision 4: MP4 sniff — an ISO-BMFF box walk that requires a video track (resolves spec EC-003; R-1)
 
-- **Decision**: A file is `video/mp4` iff (1) its **first** box is `ftyp` (box type at bytes 4–7), and (2) a
-  bounded walk of the box tree finds `moov → trak → mdia → hdlr` with **handler type `vide`** in at least one
-  track. The walk reads big-endian 32-bit sizes, honours the 64-bit `largesize` (`size == 1`) and
-  "to end of file" (`size == 0`) forms, refuses a size that is smaller than its header or overruns its parent,
-  and descends only into the four container types it needs. Any brand passes (QuickTime `qt  ` included — D4),
-  because the brand is not what decides. `moov` may sit anywhere at top level (front- or end-placed — the whole
-  file is already read for attaching).
+- **Decision**: A file is `video/mp4` iff (1) its **first** box is `ftyp` (box type at bytes 4–7, a box size of
+  at least 8), and (2) a bounded walk finds `moov → trak → mdia → hdlr` with **handler type `vide`** in at least
+  one track. Any brand passes (QuickTime `qt  ` included — D4), because the brand is not what decides.
+  **The walk's rules** (PR #213 review item 6 — the parser must not be tested only against fixtures written
+  beside it):
+  - **Box header.** A big-endian `uint32` size then a 4-byte type. `size == 1`: a `uint64` `largesize` follows
+    (header 16 bytes). `size == 0`: the box extends to the end of its **parent** (the file, at top level).
+    Every size is compared **as `uint64`** against the bytes remaining in the parent **before** any conversion
+    to `int`; a size smaller than its own header, or larger than what remains, is a structural error.
+  - **No allocation from a declared size.** The whole file is already in memory (it is attached on success),
+    so the walk only **sub-slices** it; it never makes a buffer sized from a field it read.
+  - **Scope.** Top level: skip every box by size, descending only into `moov` (front- or end-placed — `moov`
+    after `mdat` is common, and the walk sees the whole file). Inside `moov` descend only into `trak`, inside
+    `trak` only into `mdia`, inside `mdia` read the **direct** `hdlr` child only (QuickTime's `minf` holds a
+    second, data-reference `hdlr` that must not be read). The depth is fixed at these four levels — no general
+    recursion.
+  - **`hdlr` is a FullBox**: header (8 or 16) + version/flags (4) + `pre_defined` (ISO) / component type
+    (QuickTime) (4), so **`handler_type` sits at offset 16 from the start of an 8-byte-header box**. A `hdlr`
+    too short to hold it is a structural error. Reading at offset 8 or 12 passes self-made fixtures and fails on
+    every real file — hence the real-header fixtures in Decision 11.
+  - **Early return.** The walk returns `video/mp4` at the **first** `vide` handler; it does not validate the
+    rest of the file.
+  - **Outcomes and labels** (Decision 6): a well-formed tree with no `vide` handler → `an MP4-family file with no
+    video track` (HEIF/HEIC — no `moov`; an AVIF sequence — handler `pict`; M4A — `soun` only; an audio-only
+    `isom` file); a structural error anywhere before a `vide` handler is found (a truncated box, an overrun, a
+    malformed `ftyp`) → `unknown content`. A legacy QuickTime file whose first box is not `ftyp`
+    (`wide`/`mdat`/`moov`) → `unknown content` (spec EC-009).
+  - **Shape (ADR 0068).** The walker takes a small cursor struct (`buf`, `off`, `end`), not
+    `(buf []byte, off, end, depth int)` — four parameters with an adjacent run of three `int`s would red
+    `verify-params` arm (b).
 - **Rationale**: Spec EC-003 — HEIF/HEIC and AVIF stills and M4A/M4B audio share the `ftyp` header with MP4.
   Brands cannot settle it: an audio-only file written by `ffmpeg -f mp4` carries the major brand `isom` and no
   video track, and an M4A's compatible brands include `isom`/`mp42`. The track handler is the only signal that
-  answers "is there a video in it". HEIF/HEIC has no `moov` (a `meta` box instead); an AVIF image sequence's
-  tracks use handler `pict`; M4A has only `soun` — all three refuse, by structure rather than by list.
+  answers "is there a video in it".
 - **Alternatives considered**:
   - A **major-brand allow-list** (`isom`, `iso2`…, `mp41`, `mp42`, `avc1`, `M4V `, `qt  `, …) — accepts an
     audio-only `isom` file as `video/mp4`; fails EC-003 for the `song.mp4` acceptance row.
   - A **brand deny-list** (`heic`, `heix`, `mif1`, `msf1`, `avif`, `avis`, `M4A `, `M4B `, …) — same audio-only
     hole, and every new image/audio brand is a silent accept.
   - Header-only (`ftyp` → `video/mp4`), the issue's sketch — mislabels all three classes.
+  - Accepting legacy QuickTime without a leading `ftyp` — widens the walk to a second entry layout for files
+    no current encoder writes; refused instead (EC-009).
 
-## Decision 5: WebM sniff — read the EBML header's `DocType` (Q2)
+## Decision 5: WebM sniff — the EBML `DocType` **and** a video track (Q2; R-2)
 
-- **Decision**: A file is `video/webm` iff it starts with the EBML magic `1A 45 DF A3` and the **EBML header
-  element's** `DocType` child (ID `42 82`) equals the string `webm`. The parser reads EBML variable-length
-  integers (1–8 byte length markers) for each child's ID and size, stays **inside the header element**
-  (its own declared size, capped at 4 KiB), and refuses an unknown-size or overrunning header.
-  `DocType` `matroska` → refused, detected as a Matroska video; header without `DocType` → refused as unknown.
-- **Rationale**: `/axb-clarify` Q2 → 1 (operator). `DocType` is always inside the EBML header at the start of
-  the file, so the read is small and bounded; no Segment parsing is needed.
+- **Decision**: A file is `video/webm` iff (1) it starts with the EBML magic `1A 45 DF A3`, (2) the **EBML
+  header element's** `DocType` child (ID `42 82`) equals `webm`, and (3) the following `Segment` (ID
+  `18 53 80 67`) holds a `Tracks` element (`16 54 AE 6B`) with at least one `TrackEntry` (`AE`) whose
+  `TrackType` (`83`) is **1 (video)**. **The read's rules** (PR #213 review items 2 and 6):
+  - **Variable-length integers.** An element ID is 1–4 bytes, a size 1–8 bytes, the length given by the first
+    byte's leading zeros; a first byte of `0x00` (a length over 8) is a structural error. Every size is compared
+    **as `uint64`** against the bytes remaining in the parent before any conversion to `int`; no buffer is
+    allocated from a declared size (sub-slice only).
+  - **The header** is read only inside its own declared size, capped at 4 KiB; an unknown-size header is a
+    structural error. Unknown header children are **skipped by size** — `Void` (`EC`) and `CRC-32` (`BF`) are
+    legal anywhere. `DocType` is compared after **trimming trailing `0x00`** bytes (EBML strings may be
+    NUL-padded).
+  - **The Segment** may have an **unknown size** (all value bits set — what live recorders such as browser
+    `MediaRecorder` write); it then extends to the end of the file. Its children are skipped by size until
+    `Tracks` is found; the walk **stops at the first `Cluster`** (`1F 43 B6 75`) — `Tracks` must precede the
+    media. Inside `Tracks`, each `TrackEntry` is read for its `TrackType`; the walk returns `video/webm` at the
+    **first** video track. Any other unknown-size element is a structural error.
+  - **Outcomes and labels** (Decision 6): `DocType` `matroska` → `a Matroska video`; `DocType` `webm` with no
+    video track, or no `Tracks` before the first `Cluster` → `a WebM file with no video track`; a missing
+    `DocType` or any structural error → `unknown content`.
+- **Rationale**: `/axb-clarify` Q2 → 1 (operator) for the document type; the operator's PR-review decision R-2
+  for the track — without it an Opus-only `.webm` passes as video while the MP4 rule refuses `song.mp4` for
+  exactly that reason. `Tracks` sits near the start of every WebM (before the first `Cluster`), so the read
+  stays small.
 - **Alternatives considered**:
+  - `DocType` only (the round's first design) — accepts audio-only WebM; superseded by R-2.
   - Accept any EBML file as `video/webm` — declined in Q2 (an MKV would be sent mislabelled).
   - Also accept Matroska as `video/x-matroska` — declined in Q2 (widens D4).
+  - Scanning past `Cluster`s for a late `Tracks` — not legal WebM layout; refused instead.
 
 ## Decision 6: The refusal names the detected kind (spec FR-003)
 
-- **Decision**: An unsupported file yields
+- **Decision**: The size is checked **first** (spec EC-010: a file both too large and not a video gets the size
+  refusal, `ERROR: the video is too large to send inline (it exceeds the N MiB limit).` — Decision 3). Then the
+  kind: ISO-BMFF (Decision 4) → EBML (Decision 5) → `RIFF` + `AVI ` → the existing `read_image` picture sniff →
+  unknown. An unsupported file yields
   `ERROR: the content is not a supported video (expected MP4 or WebM; found <kind>).` with `<kind>` from a
-  **closed** set the sniff can actually tell apart: `a Matroska video`, `an AVI video` (`RIFF` + `AVI `),
-  `a picture` (the existing `read_image` sniff matches — JPEG/PNG/GIF/WebP), `an MP4-family file with no video
-  track` (ISO-BMFF without a `vide` handler — covers HEIC, AVIF, M4A), `unknown content` (anything else,
-  including an empty file or an EBML header without `DocType`). The fixed prefix
-  `the content is not a supported video` is the stable phrase the acceptance Thens key on.
+  **closed** set the sniff can actually tell apart: `a Matroska video` · `an AVI video` · `a picture`
+  (JPEG/PNG/GIF/WebP) · `an MP4-family file with no video track` · `a WebM file with no video track` (R-2) ·
+  `unknown content` (anything else — an empty or unreadable file, an EBML header without `DocType`, any
+  structural error). The fixed prefix `the content is not a supported video` is the stable phrase the Thens key on.
 - **Rationale**: Spec FR-003 asks the refusal to name the detected or unknown kind; a closed label set keeps it
   deterministic and testable, and reuses the image sniff instead of growing a second one. `read_image`'s own
   refusal (fixed text naming the *expected* kinds) is unchanged.
 - **Alternatives considered**:
   - The `read_image` style — a fixed text naming only the expected kinds — does not meet FR-003's "naming the
-    detected kind" for video, where the common mistakes (MKV, an audio MP4) are worth telling apart.
+    detected kind" for video, where the common mistakes (MKV, an audio file) are worth telling apart.
   - Naming every detectable container (MOV vs MP4 brands, OGG, FLV, …) — an open-ended list for no acceptance
     benefit.
 
@@ -171,8 +221,8 @@ of an actual tellme request is the non-gating closeout spot-check (NFR-003).
   (FR-009), so the "already generic" claim is witnessed rather than assumed. The comment above
   `inlineDataParts` that names "the shared `read_image` sniff" is updated to name both sniffs.
 - **Rationale**: The Vertex `Blob` schema is MIME-generic and documented for video; `video/mp4` and
-  `video/webm` are listed for every current model; the 14 MiB ceiling fits every bound found (live-spec check
-  above).
+  `video/webm` are listed for every current model; the 14 MiB **part** fits every documented bound, while the
+  whole request may not (live-spec conclusion above; RF-069-6).
 - **Alternatives considered**:
   - Sending `videoMetadata.fps` — exposes a knob no requirement asks for; deferred (ADR 0069 §Forward).
   - Raising the Gemini ceiling toward 256 MB — would need an endpoint-generation split in the one table, and
@@ -204,30 +254,39 @@ of an actual tellme request is the non-gating closeout spot-check (NFR-003).
     the union by construction because the two gates only append.
   - Close RF-062-12 now with a shared enumerator — a structural refactor outside #212's scope.
 
-## Decision 11: Verification — hermetic pins, the E2E carrier, and synthetic fixtures
+## Decision 11: Verification — hermetic pins, the E2E carrier, synthetic and real-header fixtures
 
 - **Decision**: The E2E contract carries the acceptance journey through the existing fake OpenAI-compatible
   and fake Gemini providers (they record the request; the Thens decode the `video_url`/`inlineData` part and
-  compare to the fixture bytes). Fixtures are **generated in the test helpers** as minimal synthetic files:
-  an MP4 = `ftyp` + `moov/trak/mdia/hdlr(vide)`; a WebM = an EBML header with `DocType webm`; the refusal
-  fixtures (Matroska `DocType`, `RIFF…AVI `, a PNG, text, a HEIC-shaped `ftyp`+`meta`, an `ftyp`+`moov` with a
-  `soun` handler only). No binary blob is committed; no file needs to be decodable (spec A6). Unit pins cover
-  the sniff matrix, the ceiling boundary both ways on both families, the `video_url` branch (a falsifiability
-  witness: reverting it to `image_url` reds), the Gemini `mimeType` pin, the image-only/text-only golden bodies,
-  the estimate pin, the placement pin, the offered-set matrix (four `VISION`×`VIDEO` combinations against
-  the production assembler), and the non-persistence of video in `history.Entry`. A short **fuzz** target over
-  the two sniffers guards the box/EBML walkers against panics on arbitrary bytes.
+  compare to the fixture bytes). The E2E fixtures are **generated in the test helpers** as minimal synthetic
+  files (the structures in the `chat/dsl.md` round-099 Given rows). The sniff's unit pins add **real encoder
+  headers** (PR #213 review item 6): header-only slices — a few KB each, `mdat` / `Cluster` payload dropped —
+  of files produced by **ffmpeg 7.0.2** (the static build on the dev host: libx264, libvpx-vp9, AAC, Opus):
+  a faststart MP4 (`moov` before `mdat`), a default MP4 (`moov` after `mdat`, sliced to `ftyp` + `moov`), a
+  QuickTime `.mov` (`-f mov`, brand `qt  `; a stand-in for a phone capture, disclosed as such), a fragmented-MP4
+  init segment (`-movflags frag_keyframe+empty_moov`), an audio-only MP4 and an M4A, a VP9 WebM and an
+  Opus-only WebM (EBML header + `Segment` up to the first `Cluster`). They are committed under
+  `internal/infrastructure/tools/testdata/video/` with the generator script beside them (`gen.sh`, recording the
+  ffmpeg version and exact commands); **no gate runs ffmpeg** — the slices are static test inputs. Unit pins
+  cover the sniff matrix (synthetic + real), the ceiling boundary both ways on both families, the `video_url`
+  branch (reverting it to `image_url` reds), the Gemini `mimeType` pin, the image-only/text-only golden bodies,
+  the estimate pin, the placement pin, the offered-set matrix (four `VISION`×`VIDEO` combinations against the
+  production assembler), the reader resource contract (30 s default, nil-error timeout result), and the
+  non-persistence of video in the history line. A **fuzz** target over both walkers, seeded with every
+  fixture, guards against panics on arbitrary bytes.
 - **Rationale**: NFR-001/NFR-003, SC-005; the round-062/063 verification shape. The walkers parse untrusted
   bytes, so a fuzz target is the cheapest guard against an out-of-range slice (a panic would take the turn
-  down rather than refuse).
+  down rather than refuse); real headers are the only guard against a parser and its fixtures sharing the same
+  misreading (the `hdlr` offset).
 - **Alternatives considered**:
-  - Committing real sample videos (e.g. llama.cpp's `test-3.mp4`, 661,813 B) — bloats the repo and licenses a
-    third-party asset for a check a 100-byte synthetic file makes equally well.
+  - Synthetic fixtures only (the round's first design) — the review showed a wrong `hdlr` offset passes them.
+  - Committing whole sample videos (e.g. llama.cpp's `test-3.mp4`, 661,813 B) — bloats the repo and licenses a
+    third-party asset; a header-only slice of a self-generated file carries the same structure.
   - A live endpoint in a gate — forbidden (ADR 0012); the live spot-check is a non-gating closeout step.
 
 ## Decision 12: Governance and model — ADR 0069; the domain model moves in the same PR
 
-- **Decision**: **ADR 0069** records D1–D4, Q1–Q3, and Decisions 1–11, and **closes the `read_video` half of
+- **Decision**: **ADR 0069** records D1–D4, Q1–Q3, R-2, R-3, and Decisions 1–13, and **closes the `read_video` half of
   ADR 0032 RF-062-4** (`read_document` remains there). No existing ADR body is edited; ADR 0032's index row
   gains a pointer to 0069. `docs/domain-model/tellme.modelith.yaml` gains the `video` `ToolGate` value and a
   `Provider.video` attribute, the `Tool` definition names `read_video`, and a scenario *Reading a local video*
@@ -239,10 +298,11 @@ of an actual tellme request is the non-gating closeout spot-check (NFR-003).
 
 ## Decision 13: No new dependency
 
-- **Decision**: stdlib only (`encoding/binary` for the box sizes, `bytes`, `os`, `encoding/base64`);
+- **Decision**: stdlib only (`encoding/binary` for the box sizes, `bytes`, `os` — the tool attaches raw bytes;
+  base64 encoding stays in the two wire adapters);
   `go.mod`/`go.sum` unchanged.
 - **Rationale**: The two walkers are small and bounded; an MP4/EBML library would be a large dependency for
-  four box types and one EBML element.
+  four box types and a handful of EBML elements.
 - **Alternatives considered**:
   - `github.com/abema/go-mp4` / an EBML library — full parsers, far beyond the need; new supply-chain surface
     under `vulncheck`.

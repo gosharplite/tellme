@@ -27,26 +27,26 @@ tool results).
 **Truth this feature maintains**:
 
 - **techstack** (`/axb-technical-research` — done): `specs/truth/techstack.md` — the new *Video filesystem
-  tool (`read_video`)* row; the *Image filesystem tool*, *Agent tool schemas*, *Provider entry schema*, and
-  both *Image content on the provider wire* rows (MODIFY).
-- **features/DSL** (`/axb-dsl-refine` — next):
-  - `specs/truth/features/cli/chat/reading-a-local-video.feature` — **ADD** (the interface-level split of
-    the acceptance journey: the MP4/WebM/content-sniffed reads, both families, the refusals, the size limits,
-    the picture-plus-video round, the untouched no-video turn);
-  - `specs/truth/features/cli/chat/offering-the-agent-tools.feature` — **MODIFY** (the offered set under the
-    four `VISION`×`VIDEO` combinations);
-  - `specs/truth/features/cli/chat/accounting-for-the-tool-use.feature` — **MODIFY** (the `--tool-usage`
-    recordable union lists `read_video`);
-  - `specs/truth/features/cli/chat/dsl.md` — **ADD/MODIFY** rows for the video Givens (a video file, a
-    provider that can take videos / both / neither, a Gemini provider that can take videos, an endpoint
-    that rejects video), Whens (the model asks to read a video; one step reading an image then a video), and
-    Thens (the request carried / no video; attached as `<mime>`; too large; not a supported video; the
-    picture-then-video order; offered / no read-video tool; the report lists the read-video tool); and the
-    `the request offered exactly the agent tools` row's capability note;
-  - the provider-failure journey (`reporting-a-failed-provider-request.feature`) — **inspected**; the
-    wrongly-declared-`VIDEO` Example is expected to reuse its existing Thens (Q3: unchanged surface).
-- **contracts** (`specs/truth/contracts/**`): none — **NOOP by analysis decision** (see Wave 1).
-- **data** (`specs/truth/data/data-model.dbml`): none — **NOOP by analysis decision** (see Wave 1).
+  tool (`read_video`)* row; the *Image filesystem tool*, *Agent tool schemas*, *Provider entry schema*, both
+  *Image content on the provider wire* rows, and the *Dependency vulnerability scan* row (the Go ≥ 1.26.11
+  floor, ADR 0069 RF-069-5) (MODIFY).
+- **features/DSL** (`/axb-dsl-refine` — done; folded after the PR #213 review):
+  - `specs/truth/features/cli/chat/reading-a-local-video.feature` — **ADD** (9 Rules / 26 scenarios: the
+    MP4/WebM/content-sniffed reads and the `VIDEO` gate on both families, the refusals with their found-kind,
+    the per-family size limits naming the MiB, the picture-then-video step on both families, the untouched
+    no-video turn, the wrongly declared provider);
+  - `specs/truth/features/cli/chat/offering-the-agent-tools.feature` — **MODIFY** (+1 Example: a `VIDEO`
+    provider is offered `read_video`);
+  - `specs/truth/features/cli/chat/accounting-for-the-tool-use.feature` — **MODIFY** (+1 Example: the review
+    shows `read_video` never used — via the existing `the review shows the tool "{tool}" was never used` row);
+  - `specs/truth/features/cli/chat/dsl.md` — **ADD** `## Given (round 099)` (14 rows) and `## Then (round 099)`
+    (10 rows); **MODIFY** the three round-062 image Then rows (count only `image/*` `inlineData`), the
+    `the review shows every tool with no uses` row (the union), and the `the request offered exactly the agent
+    tools` row (a prose sentence);
+  - `reading-a-local-image.feature`, `reporting-a-failed-provider-request.feature`, the root `dsl.md` —
+    **NOOP** (inspected; reused verbatim).
+- **contracts** (`specs/truth/contracts/**`): none — **NOOP by analysis decision** (see the Wave).
+- **data** (`specs/truth/data/data-model.dbml`): none — **NOOP by analysis decision** (see the Wave).
 
 ### Source Structure (repository root)
 
@@ -65,7 +65,8 @@ internal/
 └── infrastructure/
     ├── tools/
     │   ├── image.go                    # ceiling table renamed MediaCeilingForFamily
-    │   └── video.go                    # NEW — read_video, the MP4 box walk, the EBML DocType read
+    │   ├── video.go                    # NEW — read_video, the MP4 box walk, the WebM DocType + track read
+    │   └── testdata/video/             # NEW — header-only slices of real ffmpeg outputs + gen.sh (not run by gates)
     └── llm/
         ├── openai/client.go            # messageContent: the video_url branch
         └── gemini/client.go            # unchanged code — a mimeType pin; comment names both sniffs
@@ -108,10 +109,12 @@ This requirement's inventory finds `3` system interfaces.
    - Endpoint type: `other — local files (history.jsonl, turns.log, tokens.log, tools-count.jsonl, the prompt log, the MCP tool cache)`
    - Main interfaces: `history_step (the step stores read_video's TEXT result — never the media); tool_usage_record (tool = "read_video", an open string)`
    - Requirement basis: `NFR-004 "Video media MUST NOT be persisted with the turn — the history step stores the tool's text result only"; FR-008 (records accumulate for read_video)`
-   - Delegation: `Taken over by: /axb-dsl-refine for the observable record; /axb-data-plan is skipped by analysis decision — no persisted shape changes (recorded NOOP)`
+   - Delegation: `Taken over by: /axb-dsl-refine (the observable record — read_video listed by the tool-usage review; the non-persistence of video is an unobservable claim routed to a [WITNESS] pin)`
 
 There is no HTTP/API surface tellme **serves** (a CLI end — `specs/truth/contracts/**` does not exist), so
-`/axb-api-plan` has no interface to take; it is **skipped by analysis decision** and recorded as a `NOOP`.
+`/axb-api-plan` has no interface to take, and no persisted shape changes (the `persisted-state` interface keeps
+every shape), so `/axb-data-plan` has none either; both are **skipped by analysis decision** and recorded as
+`NOOP`s (the Wave's first delegation).
 
 ### UI review (the frontend / TUI rule)
 
@@ -123,33 +126,23 @@ nothing to review for implementability.
 #### Wave 1
 
 - Parallel analysis interfaces:
-  - `persisted-state`
-  - (the skipped planners — `/axb-api-plan`, `/axb-data-plan`)
-- Analysis focus:
-  - `Confirm no persisted shape changes: history_step keeps its {tool, arguments, result, signature} shape with the text result; tool_usage_record's tool column is an open string; no new file. This is what licenses the /axb-data-plan skip.`
-  - `Record the two skipped truth-owner planners in truth-delta.md (skip-record mode), each with its analysis decision.`
-- Arrangement rationale: `The skip decisions must be on the ledger before /axb-dsl-refine runs, so the DSL owner reasons over a complete truth-delta and does not re-open the data question; the persisted-state check is independent of the CLI/wire split.`
-- Delegation order:
-  - `/axb-truth-delta (skip-record mode) — NOOP for /axb-api-plan (no served API surface) and NOOP for /axb-data-plan (no persisted shape change; media is in-flight only)`
-
-#### Wave 2
-
-- Parallel analysis interfaces:
   - `cli`
   - `provider-wire`
+  - `persisted-state`
 - Analysis focus:
-  - `cli: split the acceptance journey's operator-visible outcomes into interface Gherkin — the VIDEO key's four combinations, the --tool-usage union, the read_video tool results (success text, the size refusal, the not-a-supported-video refusal with its found-kind), the unchanged provider-failure surface.`
-  - `provider-wire: the recorded-request Thens — a video part's type and MIME per family, the decoded bytes equal to the fixture, the offered tool declarations, the picture-then-video order on one media message after the tool results, and the no-video turn unchanged.`
-  - `Both: reuse the existing round-062/063 image Givens/Thens shape (fake provider "that can take images" → "that can take videos"; "the request carried the image file" → "the video file"), keeping one authoritative DSL row per sentence (dsl-exact-one-match).`
-- Arrangement rationale: `Both interfaces land in the same truth tree (specs/truth/features/cli/chat/**) and share one dsl.md, so they are one merged handoff (Rule 3) — splitting them would have /axb-dsl-refine edit the same dsl.md twice. They depend on Wave 1 only for a complete ledger.`
+  - `cli: split the acceptance journey's operator-visible outcomes into interface Gherkin — the VIDEO key on both families, the --tool-usage review, the read_video tool results (success, the size refusal naming the family's MiB, the not-a-supported-video refusal with its found-kind), the unchanged provider-failure surface.`
+  - `provider-wire: the recorded-request Thens — a video part's type and MIME per family, the decoded bytes equal to the fixture, the offered tool declarations, the picture-then-video order on one media turn after the tool results (both wire shapes), the no-video turn unchanged; and the image Thens must stop counting video inlineData parts.`
+  - `persisted-state: confirm no persisted shape changes (history_step keeps {tool, arguments, result, signature} with the text result; tool_usage_record.tool is an open string; no new file) — what licenses the /axb-data-plan skip; read_video's appearance in the review is the observable record.`
+- Arrangement rationale: `One wave: the three interfaces do not wait on each other's conclusions, and all land in one truth tree (specs/truth/features/cli/chat/**) with one shared dsl.md — so they are one merged handoff (Rule 3). The skip records launch first so /axb-dsl-refine reasons over a complete ledger and does not re-open the data question.`
 - Delegation order:
-  - `Taken over by /axb-dsl-refine — ONE merged handoff listing both interfaces (cli, provider-wire), their focuses above, and the shared artifact boundary specs/truth/features/cli/chat/** (reading-a-local-video.feature ADD; offering-the-agent-tools.feature, accounting-for-the-tool-use.feature, dsl.md MODIFY)`
+  - `/axb-truth-delta (skip-record mode) — NOOP for /axb-api-plan (no served API surface) and NOOP for /axb-data-plan (no persisted shape change; media is in-flight only)`
+  - `Taken over by /axb-dsl-refine — ONE merged handoff listing cli, provider-wire, and persisted-state, their focuses above, and the shared artifact boundary specs/truth/features/cli/chat/** (reading-a-local-video.feature ADD; offering-the-agent-tools.feature, accounting-for-the-tool-use.feature, dsl.md MODIFY)`
 
 ## Risk register (analysis-level)
 
 | Risk | Where it is handled |
 | --- | --- |
-| The new DSL rows duplicate the image rows' wording and break `dsl-exact-one-match` | Wave 2 focus: distinct sentences ("video file" / "can take videos"), checked by the topology audit (advisory) and the godog step matcher |
+| The new DSL rows duplicate the image rows' wording and break `dsl-exact-one-match` | Wave 1 focus: distinct sentences ("video file" / "can take videos"), checked by the topology audit (advisory) and the godog step matcher |
 | The offered-set row (`the request offered exactly the agent tools`) is bound to the base assembler by a doc-consistency test (round 090) | Unchanged base set; the capability note on that row is MODIFY-only — `/axb-dsl-refine` keeps the `Set` cell untouched |
-| The E2E `recordableToolNames()` duplicate drifts from production | ADR 0069 RF-069-4 — updated by hand this round; `/axb-tasks` must schedule it beside the production union change |
-| Synthetic fixtures too thin to prove the box walk | Research Decision 11: unit pins over the full sniff matrix plus a fuzz target; the E2E fixtures exercise only the acceptance rows |
+| The E2E `recordableToolNames()` duplicate drifts from production | ADR 0069 RF-069-4 — updated by hand this round; `/axb-tasks` schedules it beside the production union change, and the new accounting Example witnesses `read_video` in the report directly |
+| Synthetic fixtures share the parser's misreadings (e.g. the `hdlr` offset) | Research Decision 11: header-only slices of real ffmpeg outputs in the unit pins, plus a fuzz target seeded with every fixture; the E2E fixtures exercise only the acceptance rows |
