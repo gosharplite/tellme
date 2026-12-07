@@ -2,7 +2,9 @@ package agent
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/gosharplite/tellme/internal/domain/llm"
@@ -143,5 +145,83 @@ func TestRunRoundScopedMedia_NoMedia_Unchanged(t *testing.T) {
 		if len(m.Media) > 0 {
 			t.Fatalf("a media-free round must emit no media message: %+v", gw.calls[1].Messages)
 		}
+	}
+}
+
+// round099VideoTool is a VIDEO-producing fake (round 099): its media is a fixed
+// marker so persistence and placement can be asserted.
+type round099VideoTool struct{}
+
+const round099VideoMarker = "VIDEO-BYTES-MARKER-099"
+
+func (round099VideoTool) Name() string        { return "read_video" }
+func (round099VideoTool) Description() string { return "fake video tool" }
+func (round099VideoTool) Parameters() json.RawMessage {
+	return json.RawMessage(`{"type":"object","properties":{}}`)
+}
+func (round099VideoTool) Contract() tools.ToolContract { return tools.ToolContract{} }
+func (round099VideoTool) Execute(_ context.Context, _ string, _ tools.ByteBudget) (string, error) {
+	return "ok", nil
+}
+func (round099VideoTool) ExecuteMedia(_ context.Context, _ string, _ tools.ByteBudget) (string, []tools.MediaPart, error) {
+	return "Successfully read video", []tools.MediaPart{{MIMEType: "video/mp4", Data: []byte(round099VideoMarker)}}, nil
+}
+
+// videoCall builds a read_video tool call.
+func videoCall(id string) llm.ToolCall {
+	return llm.ToolCall{ID: id, Name: "read_video", Arguments: `{"filepath":"clip.mp4","reason":"watch"}`}
+}
+
+// TestRunRound099_PictureThenVideo_OneMediaMessageInCallOrder is the round-099
+// witness for spec FR-011 (ADR 0069 D9 on ADR 0055): one round that reads an
+// image THEN a video emits both `tool` results contiguously and ONE trailing
+// `user` media message carrying the picture part FIRST and the video part SECOND.
+func TestRunRound099_PictureThenVideo_OneMediaMessageInCallOrder(t *testing.T) {
+	gw := &fakeGateway{responses: []llm.Response{
+		{ToolCalls: []llm.ToolCall{mediaCall("c1", "frame.png"), videoCall("c2")}},
+		{Text: "the frame is from the clip"},
+	}}
+	a := &AgentLoop{Gateway: gw, Registry: tools.NewRegistry(round083MediaTool{}, round099VideoTool{})}
+	if _, err := a.Run(context.Background(), "is frame.png from clip.mp4?", nil); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	msgs := gw.calls[1].Messages
+	// [user(prompt), assistant(tool_calls:2), tool, tool, user(media:2)]
+	if len(msgs) != 5 || msgs[2].Role != "tool" || msgs[3].Role != "tool" {
+		t.Fatalf("FR-011: want [user, assistant, tool, tool, user(media)], got %d messages: %+v", len(msgs), msgs)
+	}
+	media := msgs[4].Media
+	if msgs[4].Role != "user" || len(media) != 2 {
+		t.Fatalf("FR-011: the trailing message must be ONE user message with 2 media parts, got role %q with %d", msgs[4].Role, len(media))
+	}
+	if media[0].MIMEType != "image/png" || media[1].MIMEType != "video/mp4" {
+		t.Errorf("FR-011: media parts out of call order: %q then %q, want image/png then video/mp4", media[0].MIMEType, media[1].MIMEType)
+	}
+}
+
+// TestRunRound099_VideoBytesNeverPersisted is the round-099 witness for spec
+// NFR-004: a turn that read a video persists only the tool's TEXT result — the
+// history step (the JSON line written to history.jsonl) never holds the video's
+// bytes, raw or base64.
+func TestRunRound099_VideoBytesNeverPersisted(t *testing.T) {
+	gw := &fakeGateway{responses: []llm.Response{
+		{ToolCalls: []llm.ToolCall{videoCall("c1")}},
+		{Text: "a ball bouncing"},
+	}}
+	a := &AgentLoop{Gateway: gw, Registry: tools.NewRegistry(round099VideoTool{})}
+	res, err := a.Run(context.Background(), "what happens?", nil)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	line, err := json.Marshal(res.Steps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded := base64.StdEncoding.EncodeToString([]byte(round099VideoMarker))
+	if strings.Contains(string(line), round099VideoMarker) || strings.Contains(string(line), encoded) {
+		t.Errorf("NFR-004: the persisted steps carry the video bytes: %s", line)
+	}
+	if len(res.Steps) != 1 || res.Steps[0].Result != "Successfully read video" {
+		t.Errorf("NFR-004: the step must store the tool's text result only, got %+v", res.Steps)
 	}
 }

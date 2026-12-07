@@ -257,41 +257,62 @@
   - Target: `internal/infrastructure/llm/gemini/client.go`
   - Witness record (2026-12-07): falsifier applied → red; reverted → green.
     - red: `client_image_test.go:473: FR-009: the video/mp4 part did not serialize as {"inlineData":{"data":"GkXfowE=","mimeType":"video/mp4"}}`
-- [ ] T045 [WITNESS] One tool round that reads an image then a video yields exactly one trailing `user` media message, after all the round's `tool` results, parts in call order
+- [X] T045 [WITNESS] One tool round that reads an image then a video yields exactly one trailing `user` media message, after all the round's `tool` results, parts in call order
   - Dependencies: T037 · Read: `spec.md` -> FR-011 · `research.md` -> Decision 9
   - Test Scope: `internal/agent/agentloop_media_test.go` (two fake `MediaTool`s)
   - Falsifier: prepend each call's media (`roundMedia = append(media, roundMedia...)`) → the order assertion reds.
   - Target: `internal/agent/agentloop.go`
-- [ ] T046 [WITNESS] A persisted turn that read a video stores only the tool's text result — no video bytes in `history.jsonl`
+  - Witness record (2026-12-07): falsifier applied → red; reverted → green.
+    - red: `agentloop_media_test.go:198: FR-011: media parts out of call order: "video/mp4" then "image/png", want image/png then video/mp4`
+- [X] T046 [WITNESS] A persisted turn that read a video stores only the tool's text result — no video bytes in `history.jsonl`
   - Dependencies: T037 · Read: `spec.md` -> NFR-004 · `specs/truth/data/data-model.dbml` -> `history_step`
   - Test Scope: `internal/agent/agentloop_media_test.go`
   - Falsifier: write the base64 of the call's media into `history.Step.Result` → red.
   - Target: `internal/agent/agentloop.go`
-- [ ] T047 [WITNESS] Each family's ceiling is inclusive, and the size refusal wins over the kind
+  - Witness record (2026-12-07): falsifier applied → red; reverted → green.
+    - red: `agentloop_media_test.go:222: NFR-004: the persisted steps carry the video bytes: [..."result":"Successfully read videoVIDEO-BYTES-MARKER-099"...]`
+- [X] T047 [WITNESS] Each family's ceiling is inclusive, and the size refusal wins over the kind
   - Dependencies: T037 · Read: `spec.md` -> EC-001, EC-010, FR-005, FR-010 · ADR 0069 D4, D6
   - Test Scope: `internal/infrastructure/tools/video_test.go` (sparse fixtures) — exactly N MiB accepted, N MiB + 1 refused naming N, for N = 32 and 14; a 40 MiB Matroska file gets the **size** refusal
   - Falsifier: `>` → `>=` (the at-limit case reds); swap the two ceilings (the per-family cases red); sniff before the size check (the Matroska case reds).
   - Target: `internal/infrastructure/tools/video.go` · `MediaCeilingForFamily`
-- [ ] T048 [WITNESS] The sniff matrix — synthetic and **real-encoder** headers
+  - Witness record (2026-12-07): falsifier applied → red; reverted → green.
+    - red: `(>= at the ceiling) video_test.go:186: EC-001 openai: a file of exactly 32 MiB must be accepted whole, got "ERROR: the video is too large ... 32 MiB limit)."`
+    - red: `(ceilings swapped) video_test.go:190: R-3 openai: the ceiling is 14680064 bytes, want exactly 32 MiB — the first run of this falsifier did NOT red: the pin derived N from the table; fixed to assert the literal figures`
+    - red: `(kind before size) video_test.go:196: EC-010: a 40 MiB Matroska file must get the SIZE refusal, got "... found unknown content)."`
+- [X] T048 [WITNESS] The sniff matrix — synthetic and **real-encoder** headers
   - Dependencies: T002, T037 · Read: `spec.md` -> EC-003, EC-004, EC-008, EC-009, FR-002, FR-003 · `research.md` -> Decisions 4–6, 11
   - Test Scope: `internal/infrastructure/tools/video_test.go` — **real** (T002 slices): faststart MP4, `moov`-at-end MP4, `-f mov` (`qt  `), fMP4 init → `video/mp4`; audio-only MP4, M4A → `an MP4-family file with no video track`; VP9 WebM → `video/webm`; Opus-only WebM → `a WebM file with no video track`. **Synthetic** rows: `largesize` box; size-0 last box; HEIC (`ftyp heic` + `meta`); AVIF sequence (`pict`); Matroska; EBML without `DocType`; `DocType` with trailing NULs; `Void`/`CRC-32` header children; unknown-size `Segment`; `Cluster` before `Tracks`; a `0x00` vint lead byte; `RIFF…AVI `; PNG → `a picture`; empty; truncated before magic; a box overrunning its parent; a `hdlr` too short for `handler_type`; legacy QuickTime with `wide`/`mdat` first → `unknown content`; an unreadable file (permission denied) → a loud recoverable error, nothing attached.
   - Falsifier: read `handler_type` at offset 12 → every **real** MP4 row reds (synthetic rows may not); handler check → "first box `ftyp` ⇒ `video/mp4`" → HEIC / AVIF / M4A / audio-only rows red; drop the WebM track check → the Opus-only row reds.
   - Target: `internal/infrastructure/tools/video.go`
-- [ ] T049 [WITNESS] Both walkers never panic, loop, or over-allocate on arbitrary bytes
+  - Witness record (2026-12-07): falsifier applied → red; reverted → green.
+    - red: `(handler_type read at box offset 12) video_test.go:147: sniff "real faststart mp4": got (mime "", found "an MP4-family file with no video track") — all four real MP4 rows red`
+    - red: `(ftyp-only) video_test.go:147: sniff "real audio-only isom mp4": got (mime "video/mp4") — also m4a, heic, avif`
+    - red: `(WebM track check dropped) video_test.go:147: sniff "real opus-only webm": got (mime "video/webm") — also cluster-before-tracks`
+- [X] T049 [WITNESS] Both walkers never panic, loop, or over-allocate on arbitrary bytes
   - Dependencies: T048 · Read: `research.md` -> Decisions 4, 5, 11
   - Test Scope: `internal/infrastructure/tools/video_fuzz_test.go` — `FuzzSniffVideo` seeded with every T048 fixture (real and synthetic); seeds run under plain `go test` (no `-fuzz` flag in any gate)
   - Falsifier: remove the "size smaller than its header" guard → a seeded zero-size box loops or slices out of range; convert a `largesize` to `int` before comparing it as `uint64` → a seeded huge size panics.
   - Target: `internal/infrastructure/tools/video.go`
-- [ ] T050 [WITNESS] `read_video` honours the reader resource contract: a 30 s default and a nil-error result at its deadline
+  - Witness record (2026-12-07): falsifier applied → red; reverted → green.
+    - red: `(size<header guard removed) FuzzSniffVideo: a seeded box panicked (stack at video_fuzz_test.go:25)`
+    - red: `(sizes compared as int) FuzzSniffVideo: the seeded near-2^64 largesize panicked (stack at video_fuzz_test.go:25)`
+- [X] T050 [WITNESS] `read_video` honours the reader resource contract: a 30 s default and a nil-error result at its deadline
   - Dependencies: T037 · Read: `spec.md` -> FR-001 · `specs/truth/techstack.md` -> *Video filesystem tool* row
   - Test Scope: `internal/infrastructure/tools/video_test.go` (`Contract().DefaultTimeout == readerDefaultTimeout`; the schema's `timeout` default) · `internal/agent/agentloop_media_test.go` (a `read_video` whose context expires returns a nil-error "stopped" result classified `timeout`, never `error`)
   - Falsifier: return `ToolContract{}` (the zero default) → red; return `ctx.Err()` as the error on expiry → the outcome is classified `error` and the pin reds.
   - Target: `internal/infrastructure/tools/video.go`
-- [ ] T051 [WITNESS] `read_video` reads whatever path it is given (no path boundary) and attaches the file's own bytes
+  - Witness record (2026-12-07): falsifier applied → red; reverted → green.
+    - red: `(zero contract) video_test.go:215: FR-001: read_video default timeout = 0s, want the 30 s reader default`
+    - red: `(ctx.Err() returned) video_test.go:224: FR-001/I-3: ... got "", [], context deadline exceeded`
+- [X] T051 [WITNESS] `read_video` reads whatever path it is given (no path boundary) and attaches the file's own bytes
   - Dependencies: T037 · Read: `spec.md` -> invariants I-2, I-5
   - Test Scope: `internal/infrastructure/tools/video_test.go` — an absolute path in a `t.TempDir()` outside the working directory is read; the returned media's `Data` equals the file's bytes exactly (no re-encoding, trimming, or header rewrite)
   - Falsifier: refuse paths outside the working directory → the I-2 case reds; return only the sniffed header slice instead of the whole file → the I-5 case reds.
   - Target: `internal/infrastructure/tools/video.go`
+  - Witness record (2026-12-07): falsifier applied → red; reverted → green.
+    - red: `(out-of-tree refused) video_test.go:240: I-2: an absolute path outside the working directory must be read, got "ERROR: the path is outside the working directory."`
+    - red: `(header slice attached) video_test.go:243: I-5: the attached bytes must be the file's own bytes (99) as video/mp4, got 16 bytes`
 - [ ] T052 [WITNESS] A `read_video` call without a renderable `reason` is refused before it executes
   - Dependencies: T037 · Read: `spec.md` -> EC-005
   - Test Scope: `internal/agent/agentloop_reason_gate_test.go` (add a `read_video` row)
