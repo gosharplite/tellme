@@ -27,13 +27,13 @@
 
 | Action | Truth Spec | Change Summary | Reason |
 | --- | --- | --- | --- |
-| _(pending — owner has not run)_ | `_(pending)_` | _(pending)_ | _(pending)_ |
+| NOOP | `specs/truth/contracts/**` | No change; the tree does not exist. | Not applicable, by analysis decision: tellme is a plain line-oriented CLI and serves no HTTP/API surface, so `/axb-api-plan` is skipped by `/axb-system-analysis` (`plan.md` interface inventory). The outbound provider wire is a third-party interface whose observable contract `/axb-dsl-refine` owns and whose technology `/axb-technical-research` owns. |
 
 ## /axb-data-plan
 
 | Action | Truth Spec | Change Summary | Reason |
 | --- | --- | --- | --- |
-| _(pending — owner has not run)_ | `_(pending)_` | _(pending)_ | _(pending)_ |
+| NOOP | `specs/truth/data/data-model.dbml` | No change. | Not applicable, by analysis decision: no persisted shape changes this round — `history_step` keeps its shape and stores `read_video`'s **text** result (the media is in-flight only, NFR-004), and `tool_usage_record.tool` is an open string that simply gains a new value. `/axb-data-plan` is skipped by `/axb-system-analysis` (`plan.md` Wave 1). |
 
 ## /axb-dsl-refine
 
