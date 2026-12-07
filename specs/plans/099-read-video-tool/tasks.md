@@ -228,26 +228,35 @@
 - Unit / fuzz tests only, hermetic (no network, no `time.Sleep`). Each task's DoD: the pin is green; applying its **Falsifier** turns it red **with a failure message that names the claim**; reverting turns it green again. Record the red output in the task's completion note.
 - No product change beyond what a red pin proves missing (a pin red on delivered code is a product defect — fix the product, not the pin).
 
-- [ ] T041 [WITNESS] A video media part counts toward the pre-flight estimate exactly as an equally sized image part
+- [X] T041 [WITNESS] A video media part counts toward the pre-flight estimate exactly as an equally sized image part
   - Dependencies: T037 · Read: `spec.md` -> FR-012 · `research.md` -> Decision 9
   - Test Scope: `internal/domain/llm/token_test.go`
   - Falsifier: make `EstimateTokens` skip media whose MIME starts with `video/` → red.
   - Target: `internal/domain/llm/token.go`
-- [ ] T042 [WITNESS] Text-only and image-only request bodies are byte-identical to the pre-round goldens on both families
+  - Witness record (2026-12-07): falsifier applied → red; reverted → green.
+    - red: `token_test.go:101: FR-012: a video part estimates 4 tokens, an equally sized image part 2008 — they must be equal`
+- [X] T042 [WITNESS] Text-only and image-only request bodies are byte-identical to the pre-round goldens on both families
   - Dependencies: T037 · Read: `spec.md` -> NFR-002, SC-004 · `specs/truth/techstack.md` -> both wire rows
   - Test Scope: `internal/infrastructure/llm/openai/client_test.go` · `internal/infrastructure/llm/gemini/client_image_test.go` (extend `TestRequestBody_MediaFreeIsByteIdentical`; image-only goldens captured from the **pre-round** tree, `dev` `d24223f`)
   - Falsifier: render **every** media part as `video_url` → the OpenAI image-only golden reds; add a `videoMetadata` key to every Gemini media part → the Gemini image-only golden reds.
   - Target: `openai/client.go` `messageContent` · `gemini/client.go` `inlineDataParts`
-- [ ] T043 [WITNESS] A `video/*` part is serialized as a `video_url` part on the OpenAI-compatible wire
+  - Witness record (2026-12-07): falsifier applied → red; reverted → green.
+    - red: `openai client_image_test.go:148: NFR-002: the image-only request body drifted from the pre-round golden (every media part rendered as video_url)`
+    - red: `gemini client_image_test.go:455: NFR-002: the image-only Gemini body drifted from the pre-round golden (videoMetadata added)`
+- [X] T043 [WITNESS] A `video/*` part is serialized as a `video_url` part on the OpenAI-compatible wire
   - Dependencies: T037 · Read: `spec.md` -> NFR-001, FR-004 · `research.md` -> Decision 7
   - Test Scope: `internal/infrastructure/llm/openai/client_test.go`
   - Falsifier: revert the branch so a `video/mp4` part renders as `image_url` → red.
   - Target: `internal/infrastructure/llm/openai/client.go`
-- [ ] T044 [WITNESS] A `video/*` part is serialized as an `inlineData` blob carrying its own `mimeType` on the Gemini/Vertex wire
+  - Witness record (2026-12-07): falsifier applied → red; reverted → green.
+    - red: `client_image_test.go:169: NFR-001: the video part type = image_url, want video_url (a video must never ride an image_url block)`
+- [X] T044 [WITNESS] A `video/*` part is serialized as an `inlineData` blob carrying its own `mimeType` on the Gemini/Vertex wire
   - Dependencies: T037 · Read: `spec.md` -> FR-009 · `research.md` -> Decision 8
   - Test Scope: `internal/infrastructure/llm/gemini/client_image_test.go`
   - Falsifier: hard-code `mimeType` to `image/png` in `inlineDataParts` → red.
   - Target: `internal/infrastructure/llm/gemini/client.go`
+  - Witness record (2026-12-07): falsifier applied → red; reverted → green.
+    - red: `client_image_test.go:473: FR-009: the video/mp4 part did not serialize as {"inlineData":{"data":"GkXfowE=","mimeType":"video/mp4"}}`
 - [ ] T045 [WITNESS] One tool round that reads an image then a video yields exactly one trailing `user` media message, after all the round's `tool` results, parts in call order
   - Dependencies: T037 · Read: `spec.md` -> FR-011 · `research.md` -> Decision 9
   - Test Scope: `internal/agent/agentloop_media_test.go` (two fake `MediaTool`s)

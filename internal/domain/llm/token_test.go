@@ -87,3 +87,20 @@ func TestEstimateTokensCountsMedia(t *testing.T) {
 		t.Errorf("a larger image must estimate more: %d vs %d", l, s)
 	}
 }
+
+// TestEstimateTokensCountsVideoLikeAnImage is the round-099 witness for spec
+// FR-012 (clarify Q1; ADR 0069 D7): a VIDEO media part counts toward the
+// pre-flight estimate by its base64 byte expansion EXACTLY as an equally sized
+// image part — no duration term, no "unknown" marker, never skipped.
+func TestEstimateTokensCountsVideoLikeAnImage(t *testing.T) {
+	data := make([]byte, 6000)
+	image := EstimateTokens([]Message{{Role: "user", Media: []tools.MediaPart{{MIMEType: "image/png", Data: data}}}})
+	video := EstimateTokens([]Message{{Role: "user", Media: []tools.MediaPart{{MIMEType: "video/mp4", Data: data}}}})
+	empty := EstimateTokens([]Message{{Role: "user"}})
+	if video != image {
+		t.Errorf("FR-012: a video part estimates %d tokens, an equally sized image part %d — they must be equal", video, image)
+	}
+	if video <= empty {
+		t.Errorf("FR-012: a video part must count toward the estimate (got %d, the media-free message %d)", video, empty)
+	}
+}
