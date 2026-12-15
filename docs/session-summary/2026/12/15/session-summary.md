@@ -4,9 +4,10 @@
 > `SESSION-BOOTSTRAP.md` Step 5.
 
 **Project**: tellme · **Repo**: `github.com/gosharplite/tellme` · **Workspace**: `~/tmp/github/gosharplite/tellme`
-· **Session mode**: `butler` · **Branch**: `dev` (clean, `== origin/dev` at open) · **Status at end of day**:
-**no round**; a **docs-only** refresh of the DeepSeek live-spec reference; `dev` propagated to `main`
-(**no-ff**, **untagged** — docs-only, not a round; ADR 0026 tags rounds only). Last delivered round: **099**.
+· **Session mode**: `butler` · **Branch**: `dev` (clean, `== origin/dev`; no round branch) · **Status at end of day**:
+**no round**; two **docs-only** deliverables (the DeepSeek `.md` spec refresh + the §2.4 live-probe finding);
+`dev` propagated to `main` (**no-ff**, **untagged** — docs-only, not a round; ADR 0026 tags rounds only).
+Last delivered round: **099** (`099-read-video-tool`, tagged `round-099`).
 
 ---
 
@@ -131,3 +132,57 @@ parts, web tools, Responses / Anthropic Messages APIs).
 "what tellme does" position, and the deltas table) + a header pointer. Docs-only; no product /
 `specs/truth/**` / `docs/domain-model/**` change; no gate reads the file.
 
+---
+
+## Session 92 closeout (2026-12-15) — `SESSION-CLOSEOUT.md` Steps 1–8
+
+A **docs-only, no-round** closeout. `date` → `2026-12-15`; branch `dev`, clean, `== origin/dev`.
+
+### Closeout step results
+
+| Step | Outcome |
+| --- | --- |
+| **1 — working tree** | `git status --porcelain=v1 -b` → clean, on `dev` (matches `STATUS.md`'s Active branch); nothing untracked; `git diff --stat f761f56..HEAD` → 4 files, **docs only** (`SESSION-BOOTSTRAP.md` · `STATUS.md` · `docs/model-specs.md` · this day log); **no** `specs/plans/**` path touched (frozen history intact); no product / `specs/truth/**` / `docs/domain-model/**` / `go.mod` change |
+| **2 — gates (docs-only path)** | local markdown links in the 4 changed files: **0 unresolved** (scripted check); diff secret scan over the **300 added lines**: no key-like pattern, no `Bearer <token>` literal, no `secrets/`-style path (the only `DEEPSEEK_API_KEY` occurrences are the variable **name**); `make verify` not run — no code changed and no gate reads these files (grep over `Makefile` / `scripts` / `*.go` → nothing). Every recipe written into `docs/model-specs.md` was executed as written; the URL/byte figures came from live `curl` in this session |
+| **3 — STATUS.md** | header → **session 92 closeout** (both deliverables + their commits); Active branch line records the docs-only propagation (**no-ff**, **untagged**); Archive/split note de-staled (a round closeout relocates; **this** docs-only closeout relocated nothing — STATUS is **80 lines**, under the ~150 threshold); Roadmap **Handoff** refreshed to the session-92 closeout (next-session starting point + the deferred operator decision); vendor-specs env note extended with the probe result + the "probe before calling it a defect" hint |
+| **4 — daily summary** | this file — two in-day sections (DeepSeek `.md` refresh · the probe + §2.4) plus this closeout section; header's end-of-day status refreshed |
+| **5 — reconcile** | `STATUS.md` ↔ this summary agree: no round in flight, `dev` active and clean, docs-only propagation DONE (untagged), artifacts = `docs/model-specs.md` §2.1/§2.4 + `SESSION-BOOTSTRAP.md` §6/Rule 12, the deferred decision named in both, 5 live issues |
+| **6 — commit** | working tree already committed and pushed (`9f6c35a`, `c32216d`, `d4ce00c`); this closeout commits the Step-3/4 edits (`docs(closeout): 2026-12-15 — DeepSeek .md spec + §2.4 probe finding; STATUS + session-92 closeout`) and pushes `dev` |
+| **7 — propagate + hand off** | `dev → main` (**no-ff**, `main^{tree} == dev^{tree}` verified, **untagged** — docs-only, not a round, Rule 15; **no** `round-NNN` tag created, newest remains `round-099`); installed binary refreshed best-effort from the `dev` head (`go install ./cmd/tellme`); handoff stated below |
+| **8 — issue tracker** | 5 open issues listed and read; **1 revised** (#203), **1 commented** (#194), **3 left** (#195, #196, #197); none closed — no issue's work landed this session |
+
+### Decisions locked (closeout)
+
+| # | Decision |
+| --- | --- |
+| **C1** | The session is **docs-only, no round** — nothing here is a round artifact; `specs/plans/` is untouched and no ADR is owed (a descriptive reference refresh is not a durable decision). |
+| **C2** | **Direct-to-`dev`** landing (the 2026-09-26 session-82 precedent), propagated `dev → main` **no-ff, untagged** — ADR 0026 tags rounds only (Rule 15). |
+| **C3** | The **probe result is recorded as a finding, not a fix**: the guide's `reasoning_content`-echo-else-400 rule did **not** reproduce (200 everywhere). The *design* choice (echo `reasoning_content` vs pin `thinking:{"type":"disabled"}`) is **operator-deferred** and belongs to a future round, not to this closeout. |
+| **C4** | `STATUS.md`'s Archive/split note now says *"a round closeout relocates"* rather than *"this closeout relocated"* — a docs-only closeout relocates nothing and the old wording would have been a false statement about today. |
+| **C5** | The tracker was **reconciled, not tidied**: only #203's drifted claim about `docs/model-specs.md` being silent on Search/Fetch was corrected; the other four issues were left verbatim. |
+
+### Issue-tracker reconciliation (Step 8 detail)
+
+| Issue | Verdict | Why |
+| --- | --- | --- |
+| [#194](https://github.com/gosharplite/tellme/issues/194) DeepSeek CoT display | **commented, left open** | still accurate; a comment records that the 2026-12-15 probe **re-confirmed** its "multi-round echo NOT required" claim on **both** models × three thinking settings, and points at `docs/model-specs.md` §2.4 |
+| [#195](https://github.com/gosharplite/tellme/issues/195) output-token budget field | **left open** | still accurate; the 2026-12-15 .md schema re-verifies its DeepSeek row (`max_completion_tokens` = **0** occurrences; `max_tokens` 1…393216) — recorded in `docs/model-specs.md` §2.3, no issue change needed; `Open verification` (the live OpenAI probe) still un-run |
+| [#196](https://github.com/gosharplite/tellme/issues/196) Gemini thought parts | **left open** | untouched by this session (Gemini half not re-fetched) |
+| [#197](https://github.com/gosharplite/tellme/issues/197) provider-surface posture | **left open** | the 2026-12-15 docs check **supports** it: DeepSeek still lists Chat Completions first, Responses is an added OpenAI-format surface, no deprecation language |
+| [#203](https://github.com/gosharplite/tellme/issues/203) web access / Search-Fetch | **revised** (dated delta appended) | its "`docs/model-specs.md` … currently silent on `tools/search`/`tools/fetch`" is now **out of date**: §2.1 lists the Search/Fetch `.md` pages and §2.3 records the Chat Completions `deepseek_web_search` / `deepseek_read_url` server-side tools. The two REST endpoints (`POST /v1/tools/search`, `/v1/tools/fetch`) are **still not recorded** — option **B** remains partially open |
+
+### Open items (non-blocking)
+
+- **Pending operator decision** (not open work): whether a future round echoes DeepSeek's `reasoning_content`
+  on the tool loop or pins `thinking:{"type":"disabled"}` — finding in `docs/model-specs.md` **§2.4**.
+- **Nothing else.** No open-items index on `STATUS.md` (Rule 17); round-099 deferrals stay in **ADR 0069 §Forward**.
+
+### Next steps
+
+1. Open the next round off `dev` via `/axb-specify` — a theme from **operator value or a live issue**
+   (#194–#197, #203).
+2. Re-read `SESSION-BOOTSTRAP.md` next session (active branch `dev`).
+
+### PM follow-ups
+
+- None (docs-only; no spec / acceptance / truth change).
