@@ -84,3 +84,50 @@
 ### PM follow-ups
 
 - None (docs-only; no spec, acceptance, or truth change).
+
+---
+
+## Session 92 (cont.) — "is tellme still calling the right DeepSeek API?" → a live probe + §2.4
+
+The operator asked whether tellme still uses the correct DeepSeek API. An adapter-vs-live-schema diff
+(`internal/infrastructure/llm/openai/client.go` + `factory.go` against the 2026-12-15 `.md` schema)
+found the transport/payload shapes **correct**, and **one documented contract the adapter does not
+implement**: the thinking-mode guide's rule that `reasoning_content` must be echoed back on every
+request that carries `tools` ("else the API returns a 400 error"). Operator said **go** to a live probe.
+
+### The probe (operator-approved; key presence-only, never printed)
+
+`POST https://api.deepseek.com/chat/completions`, one trivial `get_weather` tool, ~25 small calls
+(4 throwaway python probes in `/tmp`, never in the repo):
+
+| Scenario (assistant message echoed without `reasoning_content` unless stated) | Result |
+| --- | --- |
+| first call with `tools` — `deepseek-flash` / `deepseek-v4-pro` × thinking default · `thinking:{"type":"enabled"}` · `reasoning_effort:"max"` | 200, `tool_call` returned, `reasoning_content` present (0–130 chars) |
+| follow-up with the tool result, `tools` still sent — all six model × setting combinations | **200 — no 400** |
+| follow-up **with** `reasoning_content` echoed (control) | 200 |
+| `reasoning_content: ""` and `reasoning_content: null` | 200 |
+| two-round tool chain, never echoing | 200 |
+| completed turn replayed in a NEW user turn (tools sent), no `reasoning_content` anywhere | 200 |
+| follow-up with no `tools` at all | 200 |
+
+**Verdict**: the guide's 400 **did not fire**; the live `ChatCompletionRequestAssistantMessage` schema
+agrees with the probe (it lists `reasoning_content` only as a *beta chat-prefix-completion* input).
+So **no defect today** — the finding is a latent contract risk (tellme sends `tools` on every round and
+sets neither `thinking` nor `reasoning_effort`, so thinking is on by default) plus a quality question
+(a follow-up continues without the previous CoT — not measured). The display half is issue **#194**.
+Fix design (echo `reasoning_content` vs pin `thinking: disabled`) — **operator deferred ("ask me later")**.
+
+### Other deltas recorded (none a defect)
+
+`video_url` is not a DeepSeek content part (`text | image_url | file`; only bites if a `deepseek` provider
+sets `VIDEO: true` — none does) · `THINKING_LEVEL` → `reasoning_effort` passed verbatim (live enum is
+lowercase) · `frequency_penalty` / `presence_penalty` are deprecated (tellme doesn't send them) · several
+new fields/surfaces ignored (`safety_tokens`, `server_tool_use`, `server_tool_calls`, `strict`, `file`
+parts, web tools, Responses / Anthropic Messages APIs).
+
+### Artifact & commit
+
+[`docs/model-specs.md`](../../../../../docs/model-specs.md) gains **§2.4** (the guide-vs-probe record, the
+"what tellme does" position, and the deltas table) + a header pointer. Docs-only; no product /
+`specs/truth/**` / `docs/domain-model/**` change; no gate reads the file.
+

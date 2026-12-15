@@ -14,6 +14,11 @@
 > `minimum`), so a field-level diff no longer needs HTML grepping. There is still **no standalone OpenAPI
 > document** (`…/openapi.yaml` / `…/openapi.json` → 404; no `llms.txt`). The earlier line *"DeepSeek
 > publishes no machine-readable spec — only HTML docs"* described the HTML-only era and is retired.
+>
+> **A live probe was also run on 2026-12-15** (operator-approved, one trivial tool, ~25 small calls):
+> the thinking-mode guide's hard rule — *`reasoning_content` must be echoed back when `tools` is sent,
+> else 400* — **did not reproduce** (200 in every configuration tried). See **§2.4**, which also lists
+> the smaller adapter-vs-schema deltas found in the same pass.
 
 ## 0. The one rule
 
@@ -149,6 +154,63 @@ computer use, `safety_check`, `title`, `latest_reminder`, chat prefix completion
 Models (pricing page, 2026-12-15): **`deepseek-flash`** (served by DeepSeek-V4.1-Flash-1214; legacy
 `deepseek-v4-flash` / `deepseek-v4-flash-vision-exp` still accepted but retired) and
 **`deepseek-v4-pro`**. Changelog head: **2026-12-14**.
+
+### 2.4 The `reasoning_content` echo rule — the guide says 400, the live API says 200 (probed 2026-12-15)
+
+**What the guide says** (`guides/thinking_mode.md`, fetched 2026-12-15): in thinking mode the CoT is
+returned as `reasoning_content` beside `content`, and whether it must be passed back depends on `tools`:
+
+- *request **carries** `tools`* → *"the `reasoning_content` of all previous turns should be passed back
+  to the API and will be concatenated into the context"*; *"the `reasoning_content` must be fully passed
+  back to the API in all subsequent requests — even for turns where the model did not perform a tool
+  call. If your code does not correctly pass back `reasoning_content`, the API will return a 400 error."*
+- *request **does not** carry `tools`* → `reasoning_content` need not be passed back (and is ignored if sent).
+
+**What the live API does** — a live probe (2026-12-15, `POST https://api.deepseek.com/chat/completions`,
+one trivial `get_weather` tool, thinking on, operator-approved spend of ~25 small calls) reproduced
+**no 400 in any configuration**:
+
+| Scenario (assistant message echoed **without** `reasoning_content` unless stated) | Result |
+| --- | --- |
+| first call with `tools` — `deepseek-flash` / `deepseek-v4-pro` × thinking default · `thinking:{"type":"enabled"}` · `reasoning_effort:"max"` | 200, a `tool_call` returned, `reasoning_content` present (0–130 chars) |
+| **follow-up with the tool result**, `tools` still sent — all six model × setting combinations | **200** (the guide's 400 did not fire) |
+| follow-up **with** `reasoning_content` echoed (control) | 200 |
+| follow-up with `reasoning_content: ""` or `null` | 200 |
+| two-round tool chain, never echoing | 200 |
+| a **completed** turn replayed in a NEW user turn (tools sent), no `reasoning_content` anywhere | 200 |
+| follow-up with **no** `tools` at all | 200 |
+
+**Conclusion (2026-12-15): plain Chat Completions does not enforce the documented rule.** The live
+request schema agrees with the probe, not the guide: `ChatCompletionRequestAssistantMessage` lists
+`reasoning_content` only as a *beta chat-prefix-completion* input (`prefix: true`, `api.deepseek.com/beta`),
+and has no required-reasoning constraint. Treat the guide's 400 as a **documented contract that the live
+API does not enforce today** — a latent risk, not an observed defect.
+
+**What tellme does, and where it stands:**
+
+- tellme **never reads or echoes `reasoning_content`** — the adapter decodes `choices[0].message.content`
+  and `.tool_calls` only (`internal/infrastructure/llm/openai/client.go`), `llm.Message` has no reasoning
+  field, and a `history.Step` has no place to keep one.
+- tellme sends `tools` on **every** round (`internal/agent/agentloop.go`) and sets **neither** `thinking`
+  **nor** `reasoning_effort` for the DeepSeek providers in `$TELL_ME_HOME/configs/*.yaml` → **thinking is
+  on by default** (default effort `high`).
+- **So no defect is observed today**: every probe configuration that matches what tellme sends returned
+  200. What remains open is (a) the **contract risk** (if the rule is ever enforced, every
+  tools-carrying follow-up would 400) and (b) the **quality** question (a follow-up round continues
+  without the previous CoT — not measured here). The *display* half is issue **#194**.
+- A cheap mitigation exists if the operator wants it: pin `thinking: {"type": "disabled"}` on the
+  OpenAI-family wire (or send `reasoning_effort: "none"`), which makes the question moot for the
+  tool loop. Not done — that is a behaviour decision, not a docs edit.
+
+**Other deltas observed while diffing the adapter against the live schema (none a defect today):**
+
+| Observation | Detail |
+| --- | --- |
+| `video_url` is **not** a DeepSeek content part | the request content-part union is `text` · `image_url` · `file`. Round 099's `video_url` is an *OpenAI-compatible-server* extension; it only bites if a `TYPE: deepseek` provider sets `VIDEO: true` (none does — `deepseek-flash` sets `VISION: true` only), and `read_image`'s `image_url` data URL **is** supported (JPEG/PNG/GIF/WebP) |
+| `THINKING_LEVEL` → `reasoning_effort` is passed **verbatim** | the live enum is lowercase `none` · `low` · `high` · `max` (aliases: `minimal`→`low`, `medium`/`xhigh`→`high`; the guide also maps `ultra`→`max`). The Gemini entries in the config use `"HIGH"` — harmless there (a different adapter), but an out-of-enum value on a DeepSeek provider is untested |
+| `frequency_penalty` / `presence_penalty` are **deprecated** (`deprecated: true`) | tellme does not send them ✓ |
+| new response fields tellme ignores | `usage.completion_tokens_details.safety_tokens`, `usage.server_tool_use`, `server_tool_calls` on echoed assistant messages (web tools), `finish_reason` values `content_filter` / `insufficient_system_resource` / `aborted` |
+| new request surfaces unused | `thinking`, `strict` tool mode, `file` content parts, `deepseek_web_search` / `deepseek_read_url`, `safety_check`, `title`, `latest_reminder`, and the separate **Responses** / **Anthropic Messages** APIs |
 
 ---
 
