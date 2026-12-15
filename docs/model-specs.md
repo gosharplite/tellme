@@ -5,7 +5,15 @@
 > upstream vendor specs** and **how to reproduce a call**, so a DeepSeek/Gemini issue can be checked
 > against the current contract instead of a stale memory.
 >
-> **Last verified live: 2026-09-26** (all URLs below were fetched; status/content-type/bytes recorded).
+> **Last verified live: 2026-12-15** — the **DeepSeek** half re-verified on that date; the **Gemini** half
+> last verified **2026-09-26** (not re-fetched on 2026-12-15). Status / content-type / bytes recorded below.
+>
+> **2026-12-15 — DeepSeek now serves markdown.** Every docs page has a `.md` sibling (append `.md` to the
+> slug — §2.1), and the API-reference markdown carries the full **OpenAPI-shaped schema**
+> (`operationId`, servers, auth, `#/components/schemas/...`, per-property `type` / `required` / `enum` /
+> `minimum`), so a field-level diff no longer needs HTML grepping. There is still **no standalone OpenAPI
+> document** (`…/openapi.yaml` / `…/openapi.json` → 404; no `llms.txt`). The earlier line *"DeepSeek
+> publishes no machine-readable spec — only HTML docs"* described the HTML-only era and is retired.
 
 ## 0. The one rule
 
@@ -26,41 +34,76 @@ offline/hermetic — that does **not** forbid an operator/agent from checking a 
 
 | Vendor | Live docs | Machine-readable spec | Live call | Wire tellme speaks |
 | --- | --- | --- | --- | --- |
-| **DeepSeek** | [api-docs.deepseek.com](https://api-docs.deepseek.com/) (HTML, server-rendered) | ❌ none (no OpenAPI/Swagger) | ✅ `DEEPSEEK_API_KEY` | OpenAI Chat Completions + DeepSeek deltas |
+| **DeepSeek** | [api-docs.deepseek.com](https://api-docs.deepseek.com/) — HTML **+ a `.md` sibling per page** | ⚠️ **markdown schema** (append `.md`, §2.1 — OpenAPI-shaped; still no standalone `openapi.yaml`) | ✅ `DEEPSEEK_API_KEY` | OpenAI Chat Completions + DeepSeek deltas |
 | **Gemini — public Gemini API** | [ai.google.dev/gemini-api/docs](https://ai.google.dev/gemini-api/docs) | ✅ **discovery doc** (§3.1) | ✅ (API key) | `generativelanguage.googleapis.com` |
 | **Gemini — Vertex AI (what tellme uses)** | [cloud.google.com/vertex-ai/…](https://cloud.google.com/vertex-ai/generative-ai/docs/model-reference/inference) | ✅ **discovery doc** (§3.2) | ✅ service-account | `aiplatform.googleapis.com/…:generateContent` |
 
-> **DeepSeek is the exception:** it publishes **no machine-readable spec** — only HTML docs. Its API is
-> self-described as *"compatible with OpenAI/Anthropic"*, so the authoritative wire spec is **OpenAI's
-> Chat Completions** spec **plus DeepSeek's deltas** (thinking toggle, `user_id`, `reasoning_content`).
+> **DeepSeek is still the exception on *form*:** it publishes **no standalone OpenAPI document** — but since
+> 2026-12-15 every docs page has a **markdown sibling** (append `.md`) whose API-reference pages carry the
+> complete schema in OpenAPI shape (§2.1) — that is the thing to diff an adapter against. Its API is
+> self-described as *"compatible with OpenAI/Anthropic"*, so the authoritative *shape* spec is still
+> **OpenAI's Chat Completions** spec **plus DeepSeek's deltas** (`thinking`, `reasoning_effort`,
+> `reasoning_content`, `user_id`, the web tools).
 
 ---
 
 ## 2. DeepSeek
 
-### 2.1 Docs (HTML; there is **no** OpenAPI)
+### 2.1 Docs — HTML **+ a markdown sibling per page** (still no standalone OpenAPI)
 
-| Page | URL | Verified |
-| --- | --- | --- |
-| Landing / first call | `https://api-docs.deepseek.com/` | 200, `text/html` |
-| API reference | `https://api-docs.deepseek.com/api/deepseek-api` | 200, `text/html` |
-| Create Chat Completion | `https://api-docs.deepseek.com/api/create-chat-completion` | 200, `text/html` (~143 KB) |
-| Reasoning model guide | `https://api-docs.deepseek.com/guides/reasoning_model` | 200, `text/html` |
-| Pricing / multi-round | `/quick_start/pricing`, `/guides/multi_round_chat` | 302 → 200 |
+**Append `.md` to a docs path** and the site returns `text/markdown; charset=utf-8` (verified
+2026-12-15). API-reference markdown is **OpenAPI-shaped and complete**: `operationId`, servers, auth
+scheme, `#/components/schemas/...` references, then a `## Referenced schemas` section listing every
+schema with its `type` / `required` / **Properties** / `enum` / `minimum`. Guides are prose markdown.
 
-The pages are **Docusaurus server-rendered** — the spec text *is* in the raw HTML (grep-verified:
-`reasoning_content` ×9, `user_id` ×7, `frequency_penalty`, `chat/completions` all present), so
-`curl … | grep`/`pandoc` works without a browser.
+| Page | HTML path | Markdown | Verified (2026-12-15) |
+| --- | --- | --- | --- |
+| Create Chat Completion | `/api/create-chat-completion` | **`/api/create-chat-completion.md`** | HTML 200, 143,182 B · **MD 200, 51,718 B** |
+| Thinking mode guide | `/guides/thinking_mode` | `/guides/thinking_mode.md` | MD 200, 12,958 B |
+| Web tools guide | `/guides/web_tools` | `/guides/web_tools.md` | MD 200, 47,468 B |
+| Vision guide | `/guides/vision` | `/guides/vision.md` | MD 200, 12,094 B |
+| Responses API | `/api/create-response` | `/api/create-response.md` | MD 200, 41,608 B |
+| Search / Fetch | `/api/search` · `/api/fetch` | same + `.md` | MD 200 (5,980 · 2,744 B) |
+| Pricing / changelog | `/quick_start/pricing` · `/updates` | same + `.md` | MD 200 (15,612 · 23,754 B) |
+| First call (root doc) | `/` (doc id `quick_start/your_first_api_call`) | `/quick_start/your_first_api_call.md` | MD 200, 3,876 B |
 
 ```bash
-# fetch a DeepSeek page and pull out concrete field mentions
+# the markdown spec: request properties + every referenced schema, in one greppable text file
+curl -sL https://api-docs.deepseek.com/api/create-chat-completion.md -o /tmp/ds-ccc.md
+grep -nE '^  - \*\*`|^### schema-' /tmp/ds-ccc.md      # the request properties + the schema headings
+grep -n -iE 'reasoning_content|user_id|thinking|reasoning_effort|max_tokens' /tmp/ds-ccc.md
+```
+
+**The `.md` rules (all verified 2026-12-15):**
+
+- Append `.md` to the **slug** with **no trailing slash**: `/api/create-chat-completion` 302s to
+  `/api/create-chat-completion/`; `.md` → 200 while `/api/create-chat-completion/.md` → 404.
+- The **root `/` has no `.md`** (`/index.md` → 404) — use the doc's own slug
+  (`/quick_start/your_first_api_call.md`), or the zh-cn sibling (`/zh-cn/api/create-chat-completion.md`
+  → 200; the markdown itself is per-locale).
+- **Nothing advertises it**: the HTML has no markdown `rel="alternate"` (only hreflang), the sitemap's
+  72 URLs are all HTML, and `Accept: text/markdown` does **not** negotiate — you get markdown only by
+  appending `.md`.
+- Markdown pages cross-link as `.md` (e.g. `…/quick_start/pricing.md`), so following links keeps you in
+  markdown.
+- A missing `.md` returns **404 *with* `text/markdown`** (13,541 B) — check the status code, not the
+  content type. In particular `/api/deepseek-api.md` → 404 (the `/api/deepseek-api` landing page is
+  HTML-only).
+
+The HTML pages are **Docusaurus 3.1.0, server-rendered** — the text is in the raw HTML too, so the old
+grep-only route still works for a quick mention count:
+
+```bash
 curl -sL https://api-docs.deepseek.com/api/create-chat-completion -o /tmp/ds.html
 grep -o -iE 'reasoning_content|user_id|thinking|frequency_penalty|logprobs' /tmp/ds.html | sort | uniq -c
 ```
 
-**Dead ends (verified):** `…/openapi.json` and `…/swagger.json` return the SPA **HTML fallback**
-(`text/html`, ~48 KB) — **not** JSON. Do not treat them as a spec. `api.deepseek.com/openapi.json`
-→ 401.
+**Dead ends (verified 2026-12-15):** no standalone OpenAPI — `…/openapi.yaml`, `…/openapi.json`,
+`…/api/openapi.json` and `…/swagger.json` all **404** (`text/html`, the site's 13,541 B "Page Not
+Found"); `api.deepseek.com/openapi.json` → **401** (`application/json`). No `llms.txt` /
+`llms-full.txt` (both 404). Do not treat any of these as a spec.
+
+**Moved:** `…/guides/reasoning_model` → **404**; the guide is now `…/guides/thinking_mode`.
 
 ### 2.2 The OpenAI-compatible substrate
 
@@ -71,7 +114,9 @@ curl -sL https://raw.githubusercontent.com/openai/openai-openapi/master/openapi.
   -o /tmp/openai-openapi.yaml   # 200, text/plain, ~2.0 MB
 ```
 
-Read OpenAI for the *shape*; read the DeepSeek pages for the *deltas*.
+Read OpenAI for the *shape*; read the DeepSeek `.md` schema (§2.1) for the *deltas* — and for the fields
+OpenAI does not have (`thinking`, `reasoning_effort`, `reasoning_content`, `user_id`,
+`deepseek_web_search`, `deepseek_read_url`, `safety_check`).
 
 ### 2.3 tellme's DeepSeek wire
 
@@ -82,6 +127,28 @@ Read OpenAI for the *shape*; read the DeepSeek pages for the *deltas*.
   `usage.prompt_tokens_details.cached_tokens` / `completion_tokens_details.reasoning_tokens`
   (round 072), and (config-declared) the thinking toggle / `user_id`.
 - The label→family map is single-owned in [`internal/infrastructure/llm/factory.go`](../internal/infrastructure/llm/factory.go).
+
+**Checked against the live Chat Completions schema (2026-12-15)** — the fields the open issues and the
+round-072 decoding care about:
+
+| Field | Live shape (2026-12-15) | Note |
+| --- | --- | --- |
+| `thinking` | optional object, **nullable**, `type: enabled \| disabled` (required when present) | takes **precedence** over `reasoning_effort`; omitted → follows `reasoning_effort`; both omitted → thinking **enabled** |
+| `reasoning_effort` | `none` · `low` · `high` · `max` (default `high`; `minimal`→`low`, `medium`/`xhigh`→`high`) | new beside `thinking` |
+| `max_tokens` | optional, 1 … 393216; default 8K non-thinking · 64K thinking · 128K at `reasoning_effort: max` | **no `max_completion_tokens`** anywhere in the schema (→ issue **#195**) |
+| `reasoning_content` | response message field, thinking mode only; also a beta *input* on the last assistant message for chat prefix completion | the surface issue **#194** wants to display |
+| `usage.prompt_tokens_details.cached_tokens` | present; same value as `prompt_cache_hit_tokens` | round 072 stays correct |
+| `usage.completion_tokens_details.reasoning_tokens` | present | round 072 stays correct; new sibling `safety_tokens` (only when `safety_check` is `high`) |
+| `usage.server_tool_use` | optional, with the web tools (`tool_search`, …) | new |
+| `user_id` | optional string | unchanged |
+| `deepseek_web_search` · `deepseek_read_url` | server-side tools in `tools[]` | → issue **#203**; with web tools declared `tool_choice: required` is treated as `auto`, and `required` / named tool choices need thinking disabled (`400` otherwise) |
+
+Also new on the docs since the 2026-09-26 check: a **Responses API** (`/api/create-response`), an
+**Anthropic Messages API** guide, a Files API, standalone **Search** / **Fetch**, OCR, ASR, TTS, vision,
+computer use, `safety_check`, `title`, `latest_reminder`, chat prefix completion (72 sitemap URLs).
+Models (pricing page, 2026-12-15): **`deepseek-flash`** (served by DeepSeek-V4.1-Flash-1214; legacy
+`deepseek-v4-flash` / `deepseek-v4-flash-vision-exp` still accepted but retired) and
+**`deepseek-v4-pro`**. Changelog head: **2026-12-14**.
 
 ---
 
@@ -167,7 +234,14 @@ for k in ['GenerateContentRequest','Content','Part','Blob','FunctionCall','Funct
 PY
 ```
 
-For DeepSeek, the same shape check uses `/tmp/openai-openapi.yaml` (§2.2) + the DeepSeek HTML deltas.
+For DeepSeek, the shape check is the **`.md` schema** (§2.1) — request properties + every referenced
+schema in one text file — plus `/tmp/openai-openapi.yaml` (§2.2) for the OpenAI substrate:
+
+```bash
+curl -sL https://api-docs.deepseek.com/api/create-chat-completion.md -o /tmp/ds-ccc.md
+grep -nE '^  - \*\*`|^### schema-' /tmp/ds-ccc.md                # request properties + schema headings
+grep -nE 'json:"' internal/infrastructure/llm/openai/client.go   # what tellme emits / reads
+```
 
 ---
 
@@ -206,7 +280,7 @@ tellme -c "$TELL_ME_HOME/configs/butler.yaml" -r "ping"     # spends tokens — 
 ## 6. Checklist when an issue arises
 
 - [ ] Egress OK? (`curl -o /dev/null -w '%{http_code}'`)
-- [ ] Spec source refreshed (§2 DeepSeek HTML / §3 Gemini discovery)?
+- [ ] Spec source refreshed (§2.1 DeepSeek **`.md` schema** / §3 Gemini discovery)?
 - [ ] Field/shape diffed against the adapter (`grep json:"…"`)?
 - [ ] If live: credential present (presence-only) and the call reproduced?
 - [ ] Fix landed with an **executable witness** (per `axb-tasks` Claim→Witness; the ADR 0006 obligation)
@@ -245,5 +319,6 @@ discussed: it is an **OpenAI-adapter** concern, unrelated to Gemini.)
 
 ---
 
-*Sources verified 2026-09-26. Vendor URLs and API surfaces change; re-run §2/§3/§7 before trusting any
-date-stamped claim here. This document records **how to fetch**, not the specs themselves.*
+*Sources verified 2026-09-26; the **DeepSeek** section re-verified **2026-12-15**. Vendor URLs and API
+surfaces change; re-run §2/§3/§7 before trusting any date-stamped claim here. This document records
+**how to fetch**, not the specs themselves.*
